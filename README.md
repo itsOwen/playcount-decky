@@ -134,7 +134,17 @@
    pnpm run build
    ```  
 
-After building, you can manually move the plugin files to `~/homebrew/plugins/` on your Steam Deck.
+#### Packaging and Testing
+
+After building, run these commands from the project root to package the compiled plugin and its metadata into a zip file:
+
+```bash
+mkdir -p PlayCount
+cp -r dist package.json plugin.json LICENSE README.md PlayCount/
+zip -r PlayCount.zip PlayCount/
+```
+
+Transfer `PlayCount.zip` to your Steam Deck and follow steps 3–5 of [Manual Installation](#method-2-manual-installation).
 
 ---
 
