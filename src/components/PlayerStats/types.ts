@@ -30,7 +30,7 @@ export interface PlayerStats {
 export interface CustomTooltipProps {
   active?: boolean;
   payload?: Array<{ value: number }>;
-  label?: string;
+  label?: number | string;
 }
 
 export enum ModalPage {
