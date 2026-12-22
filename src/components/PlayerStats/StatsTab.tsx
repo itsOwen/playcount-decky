@@ -1,77 +1,30 @@
-import { PlayerStats } from './types';
+import type { PlayerStats } from './types';
+import { StatRow, StatRows } from './StatRow';
+import { formatGrowth, formatLastDate, isCountRecent } from './utils';
 
-const statBoxStyle = {
-  background: 'rgba(255, 255, 255, 0.05)',
-  borderRadius: '4px',
-  padding: '4px 6px',
-  fontSize: '11px',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  marginBottom: '4px'
-};
+export const StatsTab = ({ stats }: { stats: PlayerStats }) => {
+  const isRecent = isCountRecent(stats);
+  const lastDate = formatLastDate(stats);
+  const week = formatGrowth(stats.weekOverWeekGrowth);
+  const month = formatGrowth(stats.monthOverMonthGrowth);
 
-interface StatsTabProps {
-  stats: PlayerStats;
-  isLoading: boolean;
-}
-
-export const StatsTab = ({ stats, isLoading }: StatsTabProps) => {
-  if (isLoading) {
-    return window.SP_REACT.createElement('div', {
-      style: {
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        height: '100%',
-        fontSize: '12px'
-      }
-    }, 'Loading...');
-  }
-
-  return window.SP_REACT.createElement('div', {
-    style: { padding: '4px' }
-  }, [
-    window.SP_REACT.createElement('div', {
-      style: { fontWeight: 'bold', marginBottom: '8px', fontSize: '13px' }
-    }, 'PlayCount Analysis'),
-    window.SP_REACT.createElement('div', { style: statBoxStyle }, [
-      'Current',
-      window.SP_REACT.createElement('span', null, stats.currentPlayers.toLocaleString())
-    ]),
-    window.SP_REACT.createElement('div', { style: statBoxStyle }, [
-      '24h Peak',
-      window.SP_REACT.createElement('span', null, stats.peak24h.toLocaleString())
-    ]),
-    window.SP_REACT.createElement('div', { style: statBoxStyle }, [
-      '7-Day Avg',
-      window.SP_REACT.createElement('span', null, [
-        stats.weekAverage.toLocaleString(),
-        window.SP_REACT.createElement('span', {
-          style: {
-            color: stats.weekGrowth >= 0 ? '#4DFF4D' : '#FF4D4D',
-            marginLeft: '4px',
-            fontSize: '10px'
-          }
-        }, `${stats.weekGrowth >= 0 ? '↑' : '↓'}${Math.abs(stats.weekGrowth)}%`)
-      ])
-    ]),
-    window.SP_REACT.createElement('div', { style: statBoxStyle }, [
-      '30-Day Avg',
-      window.SP_REACT.createElement('span', null, [
-        stats.monthAverage.toLocaleString(),
-        window.SP_REACT.createElement('span', {
-          style: {
-            color: stats.monthGrowth >= 0 ? '#4DFF4D' : '#FF4D4D',
-            marginLeft: '4px',
-            fontSize: '10px'
-          }
-        }, `${stats.monthGrowth >= 0 ? '↑' : '↓'}${Math.abs(stats.monthGrowth)}%`)
-      ])
-    ]),
-    window.SP_REACT.createElement('div', { style: statBoxStyle }, [
-      'All-Time Peak',
-      window.SP_REACT.createElement('span', null, `${stats.allTimePeak.toLocaleString()} (${stats.allTimePeakDate})`)
-    ])
-  ]);
+  return (
+    <StatRows>
+      <StatRow label={isRecent ? 'Current' : `Last count (${lastDate})`} value={stats.currentPlayers.toLocaleString()} />
+      <StatRow label={isRecent ? '24h Peak' : `24h Peak (until ${lastDate})`} value={stats.peak24h.toLocaleString()} />
+      <StatRow
+        label="7-Day Avg"
+        value={stats.weekAverage.toLocaleString()}
+        note={stats.weekOverWeekGrowth === null ? undefined : week.text}
+        noteTone={week.tone}
+      />
+      <StatRow
+        label="30-Day Avg"
+        value={stats.monthAverage.toLocaleString()}
+        note={stats.monthOverMonthGrowth === null ? undefined : `peaks ${month.text}`}
+        noteTone={month.tone}
+      />
+      <StatRow label="All-Time Peak" value={stats.allTimePeak.toLocaleString()} note={stats.allTimePeakDate} />
+    </StatRows>
+  );
 };

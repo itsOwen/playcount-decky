@@ -24,7 +24,7 @@ export class Cache {
   private subscribers: Map<string, CacheSubscriber> = new Map();
   private cleanupInterval: ReturnType<typeof setInterval> | null = null;
 
-  private readonly CACHE_VERSION = '1.0';
+  private readonly CACHE_VERSION = '1.1';
   private readonly CACHE_EXPIRY = TIMING.CACHE_EXPIRY_SHORT;
   private readonly CACHE_EXPIRY_LONG = TIMING.CACHE_EXPIRY_LONG;
 

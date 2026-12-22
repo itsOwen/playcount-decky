@@ -1,7 +1,14 @@
 export type BadgePosition = 'top-right' | 'top-left';
 export type IconType = 'dot' | 'signal' | 'wifi' | 'globe' | 'users' | 'gamepad' | 'power';
 
+export type PopupStyle = 'native' | 'skyline' | 'classic';
+export type BadgeStyle = 'classic' | 'native' | 'skyline' | 'outline' | 'minimal';
+export type BadgeTheme = 'auto' | 'blue' | 'mint' | 'gold' | 'red' | 'purple' | 'mono' | 'custom';
+
 export interface Settings {
+  popupStyle: PopupStyle;
+  badgeStyle: BadgeStyle;
+  badgeTheme: BadgeTheme;
   badgePosition: BadgePosition;
   badgeSize: number;
   roundedCorners: boolean;
@@ -15,13 +22,15 @@ export interface Settings {
   libraryIconType: IconType;
   storeIconType: IconType;
   enableCountAnimation: boolean;
-  useCustomColors: boolean;
   customBadgeColor: string;
   customTextColor: string;
   customIconColor: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  popupStyle: 'native',
+  badgeStyle: 'classic',
+  badgeTheme: 'auto',
   badgePosition: 'top-right',
   badgeSize: 1,
   roundedCorners: true,
@@ -35,7 +44,6 @@ export const DEFAULT_SETTINGS: Settings = {
   libraryIconType: 'dot',
   storeIconType: 'users',
   enableCountAnimation: true,
-  useCustomColors: false,
   customBadgeColor: '#4B9EEA',
   customTextColor: '#FFFFFF',
   customIconColor: '#4CAF50'
@@ -43,11 +51,20 @@ export const DEFAULT_SETTINGS: Settings = {
 
 const SETTINGS_CHANGE_EVENT = 'playcount-settings-change';
 
+/**
+ * Complete saved settings with the defaults for everything they don't have
+ */
+export function parseSettings(saved: string): Settings {
+  // Versions up to 1.7 had a switch for custom colors instead of color themes
+  const { useCustomColors, ...settings } = JSON.parse(saved);
+  return { ...DEFAULT_SETTINGS, ...(useCustomColors && { badgeTheme: 'custom' }), ...settings };
+}
+
 export function loadSettings(): Settings {
   try {
     const saved = localStorage.getItem('playCountSettings');
     if (saved) {
-      return { ...DEFAULT_SETTINGS, ...JSON.parse(saved) };
+      return parseSettings(saved);
     }
   } catch (error) {
     console.error('Failed to load settings:', error);

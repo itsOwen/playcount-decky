@@ -3,27 +3,24 @@ export interface ChartData {
   players: number;
 }
 
+// Values are null when there isn't enough history to calculate them
 export interface PlayerStats {
   currentPlayers: number;
+  lastUpdated: number;
+  peak24h: number;
   weekAverage: number;
-  weekPeak: number;
-  weekGrowth: number;
+  weekOverWeekGrowth: number | null;
   monthAverage: number;
-  monthPeak: number;
-  monthGrowth: number;
+  monthOverMonthGrowth: number | null;
   allTimePeak: number;
   allTimePeakDate: string;
-  peak24h: number;
-  weekendPeak: number;
-  weekendAvg: number;
-  nightAvg: number;
-  dayAvg: number;
-  monthlyGrowth: number;
-  volatility: number;
-  stabilityScore: number;
-  weekOverWeekGrowth: number;
-  hourlyGrowth: number;
-  predictedTrend: 'growing' | 'stable' | 'declining';
+  weekendAvg: number | null;
+  nightAvg: number | null;
+  dayAvg: number | null;
+  volatility: number | null;
+  stabilityScore: number | null;
+  hourlyGrowth: number | null;
+  predictedTrend: 'growing' | 'stable' | 'declining' | 'unknown';
   trendConfidence: number;
 }
 
@@ -39,3 +36,16 @@ export enum ModalPage {
   ANALYSIS = 'analysis',
   INSIGHTS = 'insights'
 }
+
+export type PlayerHistory =
+  | { status: 'loading' | 'empty' | 'error' }
+  | { status: 'ready'; stats: PlayerStats; chartData: ChartData[] };
+
+export interface PopupProps {
+  appId: string;
+  history: PlayerHistory;
+  closeModal: () => void;
+}
+
+// What a figure says about the game: rising or healthy, in between, falling or unhealthy, or nothing
+export type Tone = 'good' | 'fair' | 'bad' | 'none';

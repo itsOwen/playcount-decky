@@ -9,10 +9,9 @@ import {
   createReactTreePatcher,
 } from '@decky/ui';
 import { routerHook } from '@decky/api';
-import { CACHE } from '../utils/Cache';
 import { PlayerBadge } from '../components/PlayerBadge';
-import { fetchPlayerCount } from '../utils/api';
-import { TIMING, ROUTES } from '../constants';
+import { usePlayerCount } from '../hooks/usePlayerCount';
+import { useSettingsValue } from '../hooks/useSettings';
 
 interface PlayerCountWrapperProps {
   appId: string;
@@ -22,35 +21,17 @@ interface PlayerCountWrapperProps {
  * Wrapper component that fetches and displays player count
  */
 const PlayerCountWrapper = ({ appId }: PlayerCountWrapperProps) => {
-  const [playerCount, setPlayerCount] = window.SP_REACT.useState<string>('Loading...');
-  const mountedRef = window.SP_REACT.useRef<boolean>(true);
+  const { showLibraryCount } = useSettingsValue();
+  const playerCount = usePlayerCount(appId, showLibraryCount);
 
-  window.SP_REACT.useEffect(() => {
-    mountedRef.current = true;
-
-    const fetchAndSetCount = async () => {
-      const result = await fetchPlayerCount(appId);
-
-      if (!mountedRef.current) return;
-
-      if (result.success) {
-        setPlayerCount(result.formatted);
-      } else {
-        setPlayerCount(result.formatted); // 'No data' or 'Error'
-      }
-    };
-
-    fetchAndSetCount();
-    const interval = setInterval(fetchAndSetCount, TIMING.PLAYER_COUNT_REFRESH);
-
-    return () => {
-      mountedRef.current = false;
-      clearInterval(interval);
-    };
-  }, [appId]);
+  // Nothing to show for non-Steam games and other apps without a player count
+  if (playerCount.status === 'no-data') return null;
 
   return window.SP_REACT.createElement(PlayerBadge, {
-    count: playerCount,
+    count:
+      playerCount.status === 'ready' ? playerCount.formatted
+      : playerCount.status === 'offline' ? 'Offline'
+      : 'Loading...',
     appId,
   });
 };
@@ -71,7 +52,6 @@ const extractLibraryAppId = (): string | null => {
  * @returns Cleanup function
  */
 export function patchLibrary(): () => void {
-  let isOnLibraryPage = false;
   let patchHandler: ReturnType<typeof createReactTreePatcher> | null = null;
 
   const patchFn = (tree: unknown) => {
@@ -90,7 +70,7 @@ export function patchLibrary(): () => void {
                 !!(x?.props?.children?.props?.overview)
             )?.props?.children,
         ],
-        (_args: unknown[], ret?: unknown) => {
+        (args: unknown[], ret?: unknown) => {
           try {
             const container = findInReactTree(
               ret,
@@ -105,12 +85,11 @@ export function patchLibrary(): () => void {
               return ret;
             }
 
-            const appId = extractLibraryAppId();
+            // The address can still be the one of the previous page
+            const overview = (args?.[0] as { overview?: { appid?: number } } | undefined)?.overview;
+            const appId = overview?.appid ? String(overview.appid) : extractLibraryAppId();
 
             if (appId) {
-              isOnLibraryPage = true;
-              CACHE.setValue(CACHE.APP_ID_KEY, appId);
-
               if (container.props.children) {
                 // Remove any existing PlayerCountWrapper components first
                 container.props.children = container.props.children.filter(
@@ -145,28 +124,10 @@ export function patchLibrary(): () => void {
   // Add the patch
   const unpatch = routerHook.addPatch('/library/app/:appid', patchFn);
 
-  // Handle route changes
-  const handleRouteChange = () => {
-    if (!window.location.pathname.includes(ROUTES.LIBRARY_APP)) {
-      if (isOnLibraryPage) {
-        isOnLibraryPage = false;
-        CACHE.setValue(CACHE.APP_ID_KEY, '');
-      }
-    }
-  };
-
-  window.addEventListener('popstate', handleRouteChange);
-
   // Return cleanup function
   return () => {
     if (unpatch) {
       routerHook.removePatch('/library/app/:appid', unpatch);
-    }
-
-    window.removeEventListener('popstate', handleRouteChange);
-
-    if (isOnLibraryPage) {
-      CACHE.setValue(CACHE.APP_ID_KEY, '');
     }
   };
 }

@@ -6,10 +6,14 @@ import { fetchNoCors } from '@decky/api';
 import { API, NUMBER_FORMAT_LOCALE } from '../constants';
 import type { SteamPlayerResponse } from '../types/index';
 
+// Steam's result code for apps it has no player count for, such as non-Steam games
+const STEAM_RESULT_NOT_FOUND = 42;
+
 export interface PlayerCountResult {
   success: boolean;
   count: number;
   formatted: string;
+  noData?: boolean; // Steam answered, but has no player count for this app
   error?: string;
 }
 
@@ -41,11 +45,16 @@ export const fetchPlayerCount = async (appId: string): Promise<PlayerCountResult
       };
     }
 
+    if (data.response.result !== STEAM_RESULT_NOT_FOUND) {
+      throw new Error('Unexpected API response');
+    }
+
     return {
       success: false,
       count: 0,
       formatted: 'No data',
-      error: 'Invalid API response',
+      noData: true,
+      error: 'No player count for this app',
     };
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : 'Unknown error';

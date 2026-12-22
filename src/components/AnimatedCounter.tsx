@@ -39,6 +39,7 @@ export const AnimatedCounter = ({
   useEffect(() => {
     if (isLoading) {
       setDisplayValue(0);
+      setPreviousValue(0);
       return;
     }
 

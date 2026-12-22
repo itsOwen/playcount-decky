@@ -3,7 +3,7 @@
  */
 
 import { fetchNoCors } from '@decky/api';
-import { findModuleChild } from '@decky/ui';
+import { findModuleChild, Router } from '@decky/ui';
 import { CACHE } from '../utils/Cache';
 import { API, ROUTES } from '../constants';
 import { extractAppIdFromUrl, isSteamStoreUrl } from '../utils/api';
@@ -29,46 +29,61 @@ interface HistoryInfo {
   key: string;
   pathname: string;
   search: string;
-  state: { force: number; url: string };
+  state?: { force?: number; url?: string };
 }
 
 interface HistoryModule {
-  listen: (callback: (info: HistoryInfo) => Promise<void>) => () => void;
+  listen: (callback: (info: HistoryInfo) => void) => () => void;
 }
 
 /**
- * Get the Steam History module for listening to navigation events
+ * Steam's navigation history, which newer versions of Steam keep in the main window
  */
-const History: HistoryModule | undefined = findModuleChild((m: unknown) => {
-  if (typeof m !== 'object' || m === null) return undefined;
-  for (const prop in m as Record<string, unknown>) {
-    const module = (m as Record<string, { m_history?: HistoryModule }>)[prop];
-    if (module?.m_history) return module.m_history;
-  }
-  return undefined;
-});
+const getWindowHistory = (): HistoryModule | undefined =>
+  (Router as unknown as {
+    WindowStore?: { GamepadUIMainWindowInstance?: { m_history?: HistoryModule } };
+  })?.WindowStore?.GamepadUIMainWindowInstance?.m_history;
+
+/**
+ * Steam's navigation history in older versions of Steam. This searches all of Steam's code, so it is slow.
+ */
+const findModuleHistory = (): HistoryModule | undefined =>
+  findModuleChild((m: unknown) => {
+    if (typeof m !== 'object' || m === null) return undefined;
+    for (const prop in m as Record<string, unknown>) {
+      const module = (m as Record<string, { m_history?: HistoryModule }>)[prop];
+      if (module?.m_history) return module.m_history;
+    }
+    return undefined;
+  });
+
+/**
+ * How often to check for a new main window (ms), as it can open after the plugin loads
+ */
+const WINDOW_CHECK_INTERVAL = 5000;
 
 /**
  * Poll interval for checking store tabs (ms)
  */
 const STORE_POLL_INTERVAL = 1500;
 
+/**
+ * Checks without a store tab before giving up on the current game, and the
+ * slower interval (ms) used from then on
+ */
+const MAX_MISSED_CHECKS = 3;
+const STORE_SEARCH_INTERVAL = 5000;
 
 /**
  * Patch the store page to track app IDs for player count display
  * @returns Cleanup function
  */
 export function patchStore(): () => void {
-  if (!History?.listen) {
-    // History module not available, return no-op cleanup
-    return () => {
-      CACHE.setValue(CACHE.APP_ID_KEY, '');
-    };
-  }
-
-  let oldUrl = '';
   let pollTimer: ReturnType<typeof setTimeout> | null = null;
   let lastKnownAppId: string | null = null;
+  // Changes whenever tracking starts or stops, so checks still in flight know they're outdated
+  let session = 0;
+  let missedChecks = 0;
 
   /**
    * Clear the polling timer
@@ -83,18 +98,38 @@ export function patchStore(): () => void {
   /**
    * Start polling for store tab changes
    */
-  const startPoll = (): void => {
+  const startPoll = (interval: number = STORE_POLL_INTERVAL): void => {
     clearPoll();
-    pollTimer = setTimeout(getCurrentAppID, STORE_POLL_INTERVAL);
+    pollTimer = setTimeout(getCurrentAppID, interval);
+  };
+
+  /**
+   * Start tracking the store tab, replacing any check already in progress
+   */
+  const startTracking = (): void => {
+    session++;
+    missedChecks = 0;
+    clearPoll();
+    getCurrentAppID();
+  };
+
+  /**
+   * Stop tracking the store tab, including a check already in progress
+   */
+  const stopTracking = (): void => {
+    session++;
+    clearPoll();
+    lastKnownAppId = null;
+    CACHE.setValue(CACHE.APP_ID_KEY, '');
   };
 
   /**
    * Handle window focus - restore app ID if on store page
    */
-  const handleFocus = async (): Promise<void> => {
+  const handleFocus = (): void => {
     if (window.location.pathname.includes(ROUTES.STEAM_WEB) && lastKnownAppId) {
-      await CACHE.setValue(CACHE.APP_ID_KEY, lastKnownAppId);
-      getCurrentAppID();
+      CACHE.setValue(CACHE.APP_ID_KEY, lastKnownAppId);
+      startTracking();
     }
   };
 
@@ -102,6 +137,7 @@ export function patchStore(): () => void {
    * Fetch current tabs and find Steam store app ID
    */
   const getCurrentAppID = async (): Promise<void> => {
+    const currentSession = session;
     let tabs: Tab[] = [];
 
     try {
@@ -111,6 +147,9 @@ export function patchStore(): () => void {
       tabs = [];
     }
 
+    // Left the store or unloaded the plugin while waiting for the reply
+    if (currentSession !== session) return;
+
     // Find Steam store tab
     const storeTab = tabs.find((tab) => isSteamStoreUrl(tab.url));
 
@@ -118,70 +157,77 @@ export function patchStore(): () => void {
     const itadTab = tabs.find((tab) => tab.url.includes('isthereanydeal.com'));
 
     if (itadTab) {
-      oldUrl = '';
       startPoll();
       return;
     }
 
     if (storeTab?.url) {
+      missedChecks = 0;
       const appId = extractAppIdFromUrl(storeTab.url);
 
-      // Only update if URL changed or we don't have a known app ID
-      if (storeTab.url !== oldUrl || !lastKnownAppId) {
-        oldUrl = storeTab.url;
+      // Write it on every check, as clearing the cache removes it
+      lastKnownAppId = appId;
+      await CACHE.setValue(CACHE.APP_ID_KEY, appId ?? '');
 
-        if (appId) {
-          lastKnownAppId = appId;
-          await CACHE.setValue(CACHE.APP_ID_KEY, appId);
-        } else {
-          lastKnownAppId = null;
-          await CACHE.setValue(CACHE.APP_ID_KEY, '');
-        }
-      }
-
-      startPoll();
+      if (currentSession === session) startPoll();
     } else {
-      // No store tab found
-      if (lastKnownAppId && document.hasFocus()) {
-        // Keep the last known app ID if we have focus
-        await CACHE.setValue(CACHE.APP_ID_KEY, lastKnownAppId);
-      } else {
-        // Clear everything
-        clearPoll();
-        lastKnownAppId = null;
-        await CACHE.setValue(CACHE.APP_ID_KEY, '');
+      // The check failed or the store tab isn't listed right now, so keep looking
+      missedChecks++;
+      if (missedChecks < MAX_MISSED_CHECKS) {
+        startPoll();
+        return;
       }
+
+      lastKnownAppId = null;
+      await CACHE.setValue(CACHE.APP_ID_KEY, '');
+      if (currentSession === session) startPoll(STORE_SEARCH_INTERVAL);
     }
   };
 
   // Add event listeners
   window.addEventListener('focus', handleFocus);
 
-  // Listen for navigation changes
-  const unlisten = History.listen(async (info) => {
-    try {
-      if (info.pathname === ROUTES.STEAM_WEB.replace('/', '')) {
-        getCurrentAppID();
-      } else if (info.pathname.includes('steamweb')) {
-        getCurrentAppID();
-      } else {
-        clearPoll();
-        lastKnownAppId = null;
-        CACHE.setValue(CACHE.APP_ID_KEY, '');
-      }
-    } catch {
-      clearPoll();
-      lastKnownAppId = null;
-      CACHE.setValue(CACHE.APP_ID_KEY, '');
+  // Address the store was opened with, or null outside the store
+  let openedUrl: string | null = null;
+
+  // Runs inside Steam's own navigation, so it must not fail on anything unexpected
+  const handleNavigation = (info?: Partial<HistoryInfo>): void => {
+    const url = info?.pathname?.includes(ROUTES.STEAM_WEB) ? info.state?.url ?? '' : null;
+    // Steam reports the same page several times
+    if (url === openedUrl) return;
+
+    openedUrl = url;
+    if (url === null) {
+      stopTracking();
+    } else {
+      startTracking();
     }
-  });
+  };
+
+  // Listen for navigation changes
+  let history: HistoryModule | undefined;
+  let unlisten: (() => void) | null = null;
+
+  const listenTo = (newHistory: HistoryModule | undefined): void => {
+    if (!newHistory?.listen || newHistory === history) return;
+
+    unlisten?.();
+    history = newHistory;
+    unlisten = history.listen(handleNavigation);
+    // The store may already be open
+    handleNavigation({ pathname: window.location.pathname });
+  };
+
+  // Forget the game of an earlier session
+  stopTracking();
+  listenTo(getWindowHistory() ?? findModuleHistory());
+  const windowCheck = setInterval(() => listenTo(getWindowHistory()), WINDOW_CHECK_INTERVAL);
 
   // Return cleanup function
   return () => {
-    unlisten();
-    clearPoll();
+    unlisten?.();
+    clearInterval(windowCheck);
     window.removeEventListener('focus', handleFocus);
-    lastKnownAppId = null;
-    CACHE.setValue(CACHE.APP_ID_KEY, '');
+    stopTracking();
   };
 }
