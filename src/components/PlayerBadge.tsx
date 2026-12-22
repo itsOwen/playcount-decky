@@ -29,6 +29,7 @@ const getPositionStyle = (position: BadgePosition): Record<string, string> => {
 
 export const PlayerBadge = ({ count, appId }: PlayerBadgeProps) => {
   const settings = useSettingsValue();
+  const isOffline = count === 'Offline';
 
   // Memoize computed values
   const positionStyle = useMemo(
@@ -42,8 +43,11 @@ export const PlayerBadge = ({ count, appId }: PlayerBadgeProps) => {
   );
 
   const iconColor = useMemo(
-    () => settings.useCustomColors ? settings.customIconColor : COLORS.ICON_DEFAULT,
-    [settings.useCustomColors, settings.customIconColor]
+    () => {
+      if (isOffline) return COLORS.TEXT_SECONDARY;
+      return settings.useCustomColors ? settings.customIconColor : COLORS.ICON_DEFAULT;
+    },
+    [isOffline, settings.useCustomColors, settings.customIconColor]
   );
 
   const iconSize = useMemo(
@@ -85,6 +89,8 @@ export const PlayerBadge = ({ count, appId }: PlayerBadgeProps) => {
   const renderCount = useCallback(() => {
     if (typeof count === 'object' || !count) return 'Loading...';
 
+    if (isOffline) return count;
+
     const isLoading = count === 'Loading...';
 
     if (settings.enableCountAnimation) {
@@ -104,10 +110,10 @@ export const PlayerBadge = ({ count, appId }: PlayerBadgeProps) => {
     }
 
     return settings.hideLibraryOnlineText ? count : `${count} Online`;
-  }, [count, settings.enableCountAnimation, settings.hideLibraryOnlineText]);
+  }, [count, isOffline, settings.enableCountAnimation, settings.hideLibraryOnlineText]);
 
-  // Don't render if disabled or error state
-  if (!settings.showLibraryCount || count === 'Error' || count === 'No data') {
+  // Don't render if disabled
+  if (!settings.showLibraryCount) {
     return null;
   }
 

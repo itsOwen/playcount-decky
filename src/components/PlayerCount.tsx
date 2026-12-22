@@ -6,10 +6,9 @@ import { Navigation, staticClasses } from '@decky/ui';
 import { CACHE } from '../utils/Cache';
 import { useSettingsValue } from '../hooks/useSettings';
 import { getIconComponent } from '../utils/IconUtils';
-import { fetchPlayerCount } from '../utils/api';
+import { usePlayerCount } from '../hooks/usePlayerCount';
 import { createIconShadow } from '../utils/colors';
 import {
-  TIMING,
   ROUTES,
   COLORS,
   UI,
@@ -20,9 +19,8 @@ const { useState, useEffect, useRef, useCallback } = window.SP_REACT;
 
 export const PlayerCount = () => {
   const [appId, setAppId] = useState<string | undefined>(undefined);
-  const [playerCount, setPlayerCount] = useState<string | JSX.Element>('');
-  const [isVisible, setIsVisible] = useState<boolean>(false);
   const settings = useSettingsValue();
+  const playerCount = usePlayerCount(appId, settings.showStoreCount);
   const mountedRef = useRef<boolean>(true);
 
   // Load app ID from cache
@@ -30,21 +28,13 @@ export const PlayerCount = () => {
     if (!mountedRef.current) return;
 
     const id = await CACHE.loadValue<string>(CACHE.APP_ID_KEY);
-    if (!id || typeof id !== 'string') {
-      setIsVisible(false);
-      setAppId(undefined);
-      return;
-    }
-    setAppId(id);
+    if (!mountedRef.current) return;
+    setAppId(id && typeof id === 'string' ? id : undefined);
   }, []);
 
   // Handle route changes
   const handleRouteChange = useCallback(() => {
-    const isOnGamePage = window.location.pathname.includes(ROUTES.LIBRARY_APP);
-    const isOnStorePage = window.location.pathname.includes(ROUTES.STEAM_WEB);
-
-    if (!isOnGamePage && !isOnStorePage) {
-      setIsVisible(false);
+    if (!window.location.pathname.includes(ROUTES.STEAM_WEB)) {
       setAppId(undefined);
       CACHE.setValue(CACHE.APP_ID_KEY, '');
     }
@@ -80,87 +70,6 @@ export const PlayerCount = () => {
     };
   }, [handleFocus, handleRouteChange, loadAppId]);
 
-  // Fetch and display player count
-  useEffect(() => {
-    let interval: ReturnType<typeof setInterval> | undefined;
-
-    const fetchAndDisplayCount = async () => {
-      if (!appId || !mountedRef.current) {
-        setIsVisible(false);
-        return;
-      }
-
-      const result = await fetchPlayerCount(appId);
-
-      if (!mountedRef.current) return;
-
-      if (result.success) {
-        const iconColor = settings.useCustomColors
-          ? settings.customIconColor
-          : COLORS.ICON_DEFAULT;
-        const iconSize = Math.floor(UI.ICON_BASE_SIZE * settings.storeTextSize);
-        const iconData = getIconComponent(settings.storeIconType, iconColor, iconSize);
-
-        const displayText = settings.hideStoreOnlineText
-          ? result.formatted
-          : `${result.formatted} Online`;
-
-        setPlayerCount(
-          window.SP_REACT.createElement(
-            'span',
-            {
-              style: {
-                display: 'flex',
-                alignItems: 'center',
-                gap: `${UI.DEFAULT_GAP}px`,
-                marginLeft: '1px',
-              },
-            },
-            [
-              '|',
-              window.SP_REACT.createElement(iconData.component, {
-                ...iconData.props,
-                key: 'status-icon',
-                style: {
-                  marginLeft: `${UI.DEFAULT_GAP}px`,
-                  filter: createIconShadow(iconColor),
-                },
-              }),
-              window.SP_REACT.createElement(
-                'span',
-                { key: 'count-text', style: { textTransform: 'none' } },
-                displayText
-              ),
-            ]
-          )
-        );
-        setIsVisible(true);
-      } else {
-        setIsVisible(false);
-      }
-    };
-
-    if (appId) {
-      fetchAndDisplayCount();
-      interval = setInterval(fetchAndDisplayCount, TIMING.PLAYER_COUNT_REFRESH);
-    } else {
-      setIsVisible(false);
-    }
-
-    return () => {
-      if (interval) {
-        clearInterval(interval);
-      }
-    };
-  }, [
-    appId,
-    settings.storeTextSize,
-    settings.storeIconType,
-    settings.hideStoreOnlineText,
-    settings.useCustomColors,
-    settings.customIconColor,
-  ]);
-
   // Handle click to open Steam Charts
   const handleClick = useCallback(() => {
     if (appId) {
@@ -168,11 +77,13 @@ export const PlayerCount = () => {
     }
   }, [appId]);
 
-  // Don't render if not visible or setting disabled
-  if (!isVisible || !settings.showStoreCount) return null;
+  // Don't render without a count, if disabled, or outside the store
+  if (playerCount.status !== 'ready' || !settings.showStoreCount) return null;
+  if (!window.location.pathname.includes(ROUTES.STEAM_WEB)) return null;
 
-  const isOnStorePage = window.location.pathname.includes(ROUTES.STEAM_WEB);
-  if (!isOnStorePage) return null;
+  const iconColor = settings.useCustomColors ? settings.customIconColor : COLORS.ICON_DEFAULT;
+  const iconSize = Math.floor(UI.ICON_BASE_SIZE * settings.storeTextSize);
+  const iconData = getIconComponent(settings.storeIconType, iconColor, iconSize);
 
   return window.SP_REACT.createElement(
     'div',
@@ -196,7 +107,30 @@ export const PlayerCount = () => {
         cursor: 'pointer',
       },
     },
-    playerCount
+    window.SP_REACT.createElement(
+      'span',
+      {
+        style: {
+          display: 'flex',
+          alignItems: 'center',
+          gap: `${UI.DEFAULT_GAP}px`,
+          marginLeft: '1px',
+        },
+      },
+      '|',
+      window.SP_REACT.createElement(iconData.component, {
+        ...iconData.props,
+        style: {
+          marginLeft: `${UI.DEFAULT_GAP}px`,
+          filter: createIconShadow(iconColor),
+        },
+      }),
+      window.SP_REACT.createElement(
+        'span',
+        { style: { textTransform: 'none' } },
+        settings.hideStoreOnlineText ? playerCount.formatted : `${playerCount.formatted} Online`
+      )
+    )
   );
 };
 

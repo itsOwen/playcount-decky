@@ -13,14 +13,7 @@ import { StatsTab } from './StatsTab';
 import { TrendsTab } from './TrendsTab';
 import { AnalysisTab } from './AnalysisTab';
 import { InsightsTab } from './InsightsTab';
-import {
-    calculateGrowth,
-    calculateEnhancedVolatility,
-    calculateStabilityScore,
-    calculateWeekOverWeekGrowth,
-    calculateHourlyGrowthTrend,
-    predictTrend
-} from './utils';
+import { calculateStats } from './utils';
 import { CACHE } from '../../utils/Cache';
 
 interface PlayerStatsModalProps {
@@ -34,102 +27,26 @@ const CACHE_KEY_CHART = 'chart_data_';
 export const PlayerStatsModal = ({ appId, closeModal }: PlayerStatsModalProps) => {
     const [currentPage, setCurrentPage] = useState<ModalPage>(ModalPage.STATS);
     const [chartData, setChartData] = useState<ChartData[]>([]);
-    const [isLoading, setIsLoading] = useState(true);
+    const [status, setStatus] = useState<'loading' | 'ready' | 'empty' | 'error'>('loading');
+    const isLoading = status === 'loading';
     const [stats, setStats] = useState<PlayerStats>({
         currentPlayers: 0,
+        peak24h: 0,
         weekAverage: 0,
-        weekPeak: 0,
-        weekGrowth: 0,
+        weekOverWeekGrowth: null,
         monthAverage: 0,
-        monthPeak: 0,
-        monthGrowth: 0,
+        monthOverMonthGrowth: null,
         allTimePeak: 0,
         allTimePeakDate: '',
-        peak24h: 0,
-        weekendPeak: 0,
-        weekendAvg: 0,
-        nightAvg: 0,
-        dayAvg: 0,
-        monthlyGrowth: 0,
+        weekendAvg: null,
+        nightAvg: null,
+        dayAvg: null,
         volatility: 0,
         stabilityScore: 0,
-        weekOverWeekGrowth: 0,
         hourlyGrowth: 0,
-        predictedTrend: 'stable',
+        predictedTrend: 'unknown',
         trendConfidence: 0
     });
-
-    const processData = (data: ChartData[]) => {
-        const current = data[data.length - 1].players;
-        const last24Hours = data.slice(-24);
-        const last7Days = data.slice(-168);
-        const last30Days = data.slice(-720);
-
-        const weekAvg = Math.round(last7Days.reduce((sum, item) => sum + item.players, 0) / last7Days.length);
-        const weekPeak = Math.max(...last7Days.map(item => item.players));
-        const weekGrowth = calculateGrowth(last7Days);
-
-        const monthAvg = Math.round(last30Days.reduce((sum, item) => sum + item.players, 0) / last30Days.length);
-        const monthPeak = Math.max(...last30Days.map(item => item.players));
-        const monthGrowth = calculateGrowth(last30Days);
-
-        const allTimePeak = Math.max(...data.map(item => item.players));
-        const peakDate = new Date(data.find(item => item.players === allTimePeak)?.timestamp || 0)
-            .toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
-
-        const peak24h = Math.max(...last24Hours.map(item => item.players));
-
-        // Calculate weekend data
-        const weekendData = last7Days.filter(item => [0, 6].includes(new Date(item.timestamp).getDay()));
-        const weekendPeak = Math.max(...weekendData.map(item => item.players));
-        const weekendAvg = weekendData.length > 0
-            ? Math.round(weekendData.reduce((sum, item) => sum + item.players, 0) / weekendData.length)
-            : 0;
-
-        // Calculate night and day averages
-        const nightData = last7Days.filter(item => {
-            const hour = new Date(item.timestamp).getHours();
-            return hour >= 0 && hour < 6;
-        });
-        const nightAvg = Math.round(nightData.reduce((sum, item) => sum + item.players, 0) / nightData.length);
-
-        const dayData = last7Days.filter(item => {
-            const hour = new Date(item.timestamp).getHours();
-            return hour >= 6 && hour < 24;
-        });
-        const dayAvg = Math.round(dayData.reduce((sum, item) => sum + item.players, 0) / dayData.length);
-
-        // Calculate enhanced metrics
-        const volatility = calculateEnhancedVolatility(last24Hours);
-        const stabilityScore = calculateStabilityScore(volatility);
-        const weekOverWeekGrowth = calculateWeekOverWeekGrowth(last7Days);
-        const hourlyGrowth = calculateHourlyGrowthTrend(last24Hours);
-        const trendPrediction = predictTrend(last7Days);
-
-        return {
-            currentPlayers: current,
-            weekAverage: weekAvg,
-            weekPeak,
-            weekGrowth,
-            monthAverage: monthAvg,
-            monthPeak,
-            monthGrowth,
-            allTimePeak,
-            allTimePeakDate: peakDate,
-            peak24h,
-            weekendPeak,
-            weekendAvg,
-            nightAvg,
-            dayAvg,
-            monthlyGrowth: monthGrowth,
-            volatility,
-            stabilityScore,
-            weekOverWeekGrowth,
-            hourlyGrowth,
-            predictedTrend: trendPrediction.trend,
-            trendConfidence: trendPrediction.confidence
-        };
-    };
 
     useEffect(() => {
         const fetchData = async () => {
@@ -141,7 +58,7 @@ export const PlayerStatsModal = ({ appId, closeModal }: PlayerStatsModalProps) =
                 if (cachedChartData && cachedStats && Array.isArray(cachedChartData)) {
                     setChartData(cachedChartData);
                     setStats(cachedStats);
-                    setIsLoading(false);
+                    setStatus('ready');
                     return;
                 }
 
@@ -155,8 +72,7 @@ export const PlayerStatsModal = ({ appId, closeModal }: PlayerStatsModalProps) =
 
                 const data = JSON.parse(await response.text());
                 if (Array.isArray(data) && data.length === 0) {
-                    setChartData([]);
-                    setIsLoading(false);
+                    setStatus('empty');
                     return;
                 }
                 const processedData = data.map((item: [number, number]) => ({
@@ -165,7 +81,7 @@ export const PlayerStatsModal = ({ appId, closeModal }: PlayerStatsModalProps) =
                 }));
 
                 // Process and cache the data
-                const processedStats = processData(processedData);
+                const processedStats = calculateStats(processedData);
                 
                 // Save to cache
                 await CACHE.setValue(`${CACHE_KEY_CHART}${appId}`, processedData);
@@ -173,15 +89,27 @@ export const PlayerStatsModal = ({ appId, closeModal }: PlayerStatsModalProps) =
 
                 setChartData(processedData);
                 setStats(processedStats);
-                setIsLoading(false);
+                setStatus('ready');
             } catch (error) {
-                console.error('Error:', error);
-                setIsLoading(false);
+                console.error('[PlayCount] Failed to load player history:', error);
+                setStatus('error');
             }
         };
 
         fetchData();
     }, [appId]);
+
+    // Without data, say so in every tab instead of showing zeros as if they were real
+    const renderTab = (tab: JSX.Element) => {
+        if (status !== 'empty' && status !== 'error') return tab;
+        return window.SP_REACT.createElement(
+            'div',
+            { style: { padding: '4px', fontSize: '12px' } },
+            status === 'empty'
+                ? 'No player count history available for this game.'
+                : "Couldn't load player history from SteamCharts. Check your connection and try again."
+        );
+    };
 
     return window.SP_REACT.createElement(
         ModalRoot,
@@ -207,22 +135,22 @@ export const PlayerStatsModal = ({ appId, closeModal }: PlayerStatsModalProps) =
                             { 
                                 id: ModalPage.STATS, 
                                 title: "Stats", 
-                                content: window.SP_REACT.createElement(StatsTab, { stats, isLoading }) 
+                                content: renderTab(window.SP_REACT.createElement(StatsTab, { stats, isLoading }))
                             },
                             { 
                                 id: ModalPage.CHARTS, 
                                 title: "Trends", 
-                                content: window.SP_REACT.createElement(TrendsTab, { chartData, isLoading }) 
+                                content: renderTab(window.SP_REACT.createElement(TrendsTab, { chartData, isLoading }))
                             },
                             { 
                                 id: ModalPage.ANALYSIS, 
                                 title: "Analysis", 
-                                content: window.SP_REACT.createElement(AnalysisTab, { stats, isLoading }) 
+                                content: renderTab(window.SP_REACT.createElement(AnalysisTab, { stats, isLoading }))
                             },
                             { 
                                 id: ModalPage.INSIGHTS, 
                                 title: "Insights", 
-                                content: window.SP_REACT.createElement(InsightsTab, { stats, isLoading }) 
+                                content: renderTab(window.SP_REACT.createElement(InsightsTab, { stats, isLoading }))
                             }
                         ]
                     }

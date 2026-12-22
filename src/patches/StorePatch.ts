@@ -69,6 +69,8 @@ export function patchStore(): () => void {
   let oldUrl = '';
   let pollTimer: ReturnType<typeof setTimeout> | null = null;
   let lastKnownAppId: string | null = null;
+  // Changes whenever tracking starts or stops, so checks still in flight know they're outdated
+  let session = 0;
 
   /**
    * Clear the polling timer
@@ -89,12 +91,31 @@ export function patchStore(): () => void {
   };
 
   /**
+   * Start tracking the store tab, replacing any check already in progress
+   */
+  const startTracking = (): void => {
+    session++;
+    clearPoll();
+    getCurrentAppID();
+  };
+
+  /**
+   * Stop tracking the store tab, including a check already in progress
+   */
+  const stopTracking = (): void => {
+    session++;
+    clearPoll();
+    lastKnownAppId = null;
+    CACHE.setValue(CACHE.APP_ID_KEY, '');
+  };
+
+  /**
    * Handle window focus - restore app ID if on store page
    */
-  const handleFocus = async (): Promise<void> => {
+  const handleFocus = (): void => {
     if (window.location.pathname.includes(ROUTES.STEAM_WEB) && lastKnownAppId) {
-      await CACHE.setValue(CACHE.APP_ID_KEY, lastKnownAppId);
-      getCurrentAppID();
+      CACHE.setValue(CACHE.APP_ID_KEY, lastKnownAppId);
+      startTracking();
     }
   };
 
@@ -102,6 +123,7 @@ export function patchStore(): () => void {
    * Fetch current tabs and find Steam store app ID
    */
   const getCurrentAppID = async (): Promise<void> => {
+    const currentSession = session;
     let tabs: Tab[] = [];
 
     try {
@@ -110,6 +132,9 @@ export function patchStore(): () => void {
     } catch {
       tabs = [];
     }
+
+    // Left the store or unloaded the plugin while waiting for the reply
+    if (currentSession !== session) return;
 
     // Find Steam store tab
     const storeTab = tabs.find((tab) => isSteamStoreUrl(tab.url));
@@ -139,7 +164,7 @@ export function patchStore(): () => void {
         }
       }
 
-      startPoll();
+      if (currentSession === session) startPoll();
     } else {
       // No store tab found
       if (lastKnownAppId && document.hasFocus()) {
@@ -160,28 +185,20 @@ export function patchStore(): () => void {
   // Listen for navigation changes
   const unlisten = History.listen(async (info) => {
     try {
-      if (info.pathname === ROUTES.STEAM_WEB.replace('/', '')) {
-        getCurrentAppID();
-      } else if (info.pathname.includes('steamweb')) {
-        getCurrentAppID();
+      if (info.pathname.includes('steamweb')) {
+        startTracking();
       } else {
-        clearPoll();
-        lastKnownAppId = null;
-        CACHE.setValue(CACHE.APP_ID_KEY, '');
+        stopTracking();
       }
     } catch {
-      clearPoll();
-      lastKnownAppId = null;
-      CACHE.setValue(CACHE.APP_ID_KEY, '');
+      stopTracking();
     }
   });
 
   // Return cleanup function
   return () => {
     unlisten();
-    clearPoll();
     window.removeEventListener('focus', handleFocus);
-    lastKnownAppId = null;
-    CACHE.setValue(CACHE.APP_ID_KEY, '');
+    stopTracking();
   };
 }

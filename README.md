@@ -134,6 +134,11 @@
    pnpm run build
    ```  
 
+To run the tests for the stats calculations (needs Node.js 22.18 or higher):
+```bash
+pnpm test
+```
+
 #### Packaging and Testing
 
 After building, run these commands from the project root to package the compiled plugin and its metadata into a zip file:

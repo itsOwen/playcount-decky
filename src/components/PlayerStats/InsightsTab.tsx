@@ -1,4 +1,5 @@
 import { PlayerStats } from './types';
+import { formatGrowth } from './utils';
 import { FaInfoCircle } from 'react-icons/fa';
 import { useState } from 'react';
 
@@ -16,7 +17,7 @@ const statBoxStyle = {
 const tooltipInfo = {
   volatility: {
     title: "Volatility Score",
-    description: "Measures player count fluctuations over time. Lower score (<30%) indicates stable numbers, higher scores show significant variations."
+    description: "Average hour-to-hour change over the last 24 hours, with recent hours counting the most. Lower score (<30%) indicates stable numbers, higher scores show significant variations."
   },
   stability: {
     title: "Stability Score",
@@ -24,7 +25,7 @@ const tooltipInfo = {
   },
   weekOverWeek: {
     title: "Week-over-Week Growth",
-    description: "Compares consecutive weeks using weighted averages. Accounts for weekend peaks and uses 4-week data for reliability."
+    description: "Average players over the last 7 days compared with the 7 days before."
   },
   hourlyGrowth: {
     title: "Hourly Growth Trend",
@@ -32,7 +33,7 @@ const tooltipInfo = {
   },
   trendPrediction: {
     title: "Trend Prediction",
-    description: "Statistical prediction combining multiple metrics. Confidence score shows prediction reliability."
+    description: "Direction of the weekly averages over the last 4 weeks. Confidence is higher when the weeks follow a clear line."
   }
 };
 
@@ -167,9 +168,9 @@ export const InsightsTab = ({ stats, isLoading }: InsightsTabProps) => {
       ]),
       window.SP_REACT.createElement('span', {
         style: {
-          color: stats.weekOverWeekGrowth >= 0 ? '#4DFF4D' : '#FF4D4D'
+          color: formatGrowth(stats.weekOverWeekGrowth).color
         }
-      }, `${stats.weekOverWeekGrowth >= 0 ? '↑' : '↓'}${Math.abs(stats.weekOverWeekGrowth)}%`)
+      }, formatGrowth(stats.weekOverWeekGrowth).text)
     ]),
     window.SP_REACT.createElement('div', { style: statBoxStyle }, [
       window.SP_REACT.createElement('div', { 
@@ -209,8 +210,10 @@ export const InsightsTab = ({ stats, isLoading }: InsightsTabProps) => {
             color: stats.predictedTrend === 'growing' ? '#4DFF4D' : 
                    stats.predictedTrend === 'declining' ? '#FF4D4D' : '#FFBB28'
           }
-        }, stats.predictedTrend.charAt(0).toUpperCase() + stats.predictedTrend.slice(1)),
-        window.SP_REACT.createElement('span', {
+        }, stats.predictedTrend === 'unknown'
+          ? 'Not enough data'
+          : stats.predictedTrend.charAt(0).toUpperCase() + stats.predictedTrend.slice(1)),
+        stats.predictedTrend !== 'unknown' && window.SP_REACT.createElement('span', {
           style: { fontSize: '9px', color: '#B4C7DC' }
         }, `${stats.trendConfidence}% confidence`)
       ])

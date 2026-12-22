@@ -3,27 +3,23 @@ export interface ChartData {
   players: number;
 }
 
+// Values are null when there isn't enough history to calculate them
 export interface PlayerStats {
   currentPlayers: number;
+  peak24h: number;
   weekAverage: number;
-  weekPeak: number;
-  weekGrowth: number;
+  weekOverWeekGrowth: number | null;
   monthAverage: number;
-  monthPeak: number;
-  monthGrowth: number;
+  monthOverMonthGrowth: number | null;
   allTimePeak: number;
   allTimePeakDate: string;
-  peak24h: number;
-  weekendPeak: number;
-  weekendAvg: number;
-  nightAvg: number;
-  dayAvg: number;
-  monthlyGrowth: number;
+  weekendAvg: number | null;
+  nightAvg: number | null;
+  dayAvg: number | null;
   volatility: number;
   stabilityScore: number;
-  weekOverWeekGrowth: number;
   hourlyGrowth: number;
-  predictedTrend: 'growing' | 'stable' | 'declining';
+  predictedTrend: 'growing' | 'stable' | 'declining' | 'unknown';
   trendConfidence: number;
 }
 

@@ -1,4 +1,48 @@
-import { ChartData } from './types';
+import type { ChartData, PlayerStats } from './types';
+
+/*
+ * SteamCharts history gets coarser with age: hourly player counts for the last
+ * 30 days, then one point per day holding that day's PEAK for the 60 days before
+ * that, then one point per month holding that month's peak. Averages must only
+ * use the hourly part; comparisons reaching further back must use daily peaks.
+ */
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
+// Share of a period that must have data before we compare it with another one
+const MIN_COVERAGE = 0.75;
+
+const average = (values: number[]): number | null =>
+  values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : null;
+
+const roundedAverage = (values: number[]): number | null => {
+  const avg = average(values);
+  return avg === null ? null : Math.round(avg);
+};
+
+const percentChange = (current: number, previous: number): number | null =>
+  previous > 0 ? Math.round(((current - previous) / previous) * 100) : null;
+
+const players = (data: ChartData[]): number[] => data.map(item => item.players);
+
+/**
+ * Points from a period of `days`, ending `endDaysAgo` days before the latest point
+ */
+const getWindow = (data: ChartData[], days: number, endDaysAgo: number = 0): ChartData[] => {
+  if (data.length === 0) return [];
+  const end = data[data.length - 1].timestamp - endDaysAgo * DAY_MS;
+  const start = end - days * DAY_MS;
+  return data.filter(item => item.timestamp > start && item.timestamp <= end);
+};
+
+/**
+ * Average of a 7-day period of hourly data, or null if too much of it is missing.
+ * Whole weeks always contain the same mix of weekdays and hours, so they compare fairly.
+ */
+const getWeekAverage = (data: ChartData[], weeksAgo: number): number | null => {
+  const week = getWindow(data, 7, weeksAgo * 7);
+  return week.length >= 7 * 24 * MIN_COVERAGE ? average(players(week)) : null;
+};
 
 export const calculateMovingAverage = (data: number[], window: number): number[] => {
   const result: number[] = [];
@@ -11,37 +55,36 @@ export const calculateMovingAverage = (data: number[], window: number): number[]
 };
 
 export const calculateLinearRegression = (yValues: number[]): { slope: number; intercept: number; r2: number } => {
-  const xValues = Array.from({ length: yValues.length }, (_, i) => i);
   const n = yValues.length;
+  if (n === 0) return { slope: 0, intercept: 0, r2: 0 };
 
-  const xMean = xValues.reduce((a, b) => a + b) / n;
+  const xMean = (n - 1) / 2;
   const yMean = yValues.reduce((a, b) => a + b) / n;
 
   let numerator = 0;
   let denominator = 0;
 
   for (let i = 0; i < n; i++) {
-    numerator += (xValues[i] - xMean) * (yValues[i] - yMean);
-    denominator += Math.pow(xValues[i] - xMean, 2);
+    numerator += (i - xMean) * (yValues[i] - yMean);
+    denominator += Math.pow(i - xMean, 2);
   }
 
-  const slope = numerator / denominator;
+  const slope = denominator > 0 ? numerator / denominator : 0;
   const intercept = yMean - slope * xMean;
 
-  const yPredicted = xValues.map(x => slope * x + intercept);
-  const ssRes = yValues.reduce((sum, y, i) => sum + Math.pow(y - yPredicted[i], 2), 0);
+  const ssRes = yValues.reduce((sum, y, i) => sum + Math.pow(y - (slope * i + intercept), 2), 0);
   const ssTot = yValues.reduce((sum, y) => sum + Math.pow(y - yMean, 2), 0);
-  const r2 = 1 - (ssRes / ssTot);
+  const r2 = ssTot > 0 ? 1 - ssRes / ssTot : 0;
 
   return { slope, intercept, r2 };
 };
 
+/**
+ * Average hour-to-hour change in percent, with recent hours counting the most
+ */
 export const calculateEnhancedVolatility = (data: ChartData[], decayFactor: number = 0.94): number => {
-  if (data.length < 2) return 0;
-
   let weightSum = 0;
   let volatilitySum = 0;
-  let weight = 1;
 
   for (let i = 1; i < data.length; i++) {
     const currentValue = data[i].players;
@@ -49,13 +92,12 @@ export const calculateEnhancedVolatility = (data: ChartData[], decayFactor: numb
 
     if (previousValue === 0) continue;
 
-    const percentChange = Math.abs(currentValue - previousValue) / previousValue * 100;
-    volatilitySum += percentChange * weight;
+    const weight = Math.pow(decayFactor, data.length - 1 - i);
+    volatilitySum += Math.abs(currentValue - previousValue) / previousValue * 100 * weight;
     weightSum += weight;
-    weight *= decayFactor;
   }
 
-  return Math.round(volatilitySum / weightSum);
+  return weightSum > 0 ? Math.round(volatilitySum / weightSum) : 0;
 };
 
 export const calculateStabilityScore = (volatility: number): number => {
@@ -64,95 +106,43 @@ export const calculateStabilityScore = (volatility: number): number => {
   return Math.round(stabilityScore);
 };
 
-export const calculateWeekOverWeekGrowth = (data: ChartData[]): number => {
-  // Need at least 4 weeks of data for better analysis
-  if (data.length < 28) return 0;
+/**
+ * Average players in the last 7 days compared with the 7 days before
+ * @returns Change in percent, or null if there isn't enough history
+ */
+export const calculateWeekOverWeekGrowth = (data: ChartData[]): number | null => {
+  const current = getWeekAverage(data, 0);
+  const previous = getWeekAverage(data, 1);
+  return current === null || previous === null ? null : percentChange(current, previous);
+};
 
-  // Group data into weeks and calculate daily averages
-  const weeks: { [key: string]: number[] }[] = [];
-  let currentWeek: { [key: string]: number[] } = {};
+/**
+ * Average daily peak in the last 30 full days compared with the 30 days before
+ * @returns Change in percent, or null if there isn't enough history
+ */
+export const calculateMonthOverMonthGrowth = (data: ChartData[]): number | null => {
+  if (data.length === 0) return null;
 
-  // Convert timestamps to local time and group by day of week
-  data.forEach(item => {
-    const date = new Date(item.timestamp);
-    const dayOfWeek = date.getDay().toString();
-
-    if (!currentWeek[dayOfWeek]) {
-      currentWeek[dayOfWeek] = [];
-    }
-
-    currentWeek[dayOfWeek].push(item.players);
-
-    // Start a new week when we hit Sunday
-    if (date.getDay() === 0 && Object.keys(currentWeek).length > 0) {
-      weeks.push(currentWeek);
-      currentWeek = {};
-    }
-  });
-
-  // Add the last partial week if it exists
-  if (Object.keys(currentWeek).length > 0) {
-    weeks.push(currentWeek);
+  const peaks = new Map<number, number>();
+  for (const { timestamp, players } of data) {
+    const day = Math.floor(timestamp / DAY_MS);
+    peaks.set(day, Math.max(peaks.get(day) ?? 0, players));
   }
 
-  // 2 weeks data atleast for comparison
-  if (weeks.length < 2) return 0;
-
-  // Calculate weekly averages with proper handling of missing data
-  const calculateWeeklyAverage = (week: { [key: string]: number[] }) => {
-    let totalSum = 0;
-    let totalCount = 0;
-
-    // Calculate average for each day first
-    Object.entries(week).forEach(([day, values]) => {
-      if (values.length > 0) {
-        // Remove outliers (values more than 2 standard deviations from mean)
-        const mean = values.reduce((a, b) => a + b, 0) / values.length;
-        const std = Math.sqrt(values.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / values.length);
-        const filteredValues = values.filter(v => Math.abs(v - mean) <= 2 * std);
-
-        const dayAvg = filteredValues.length > 0
-          ? filteredValues.reduce((a, b) => a + b, 0) / filteredValues.length
-          : mean;
-
-        // Weight weekends slightly higher but not as extreme as before
-        const weight = (day === '0' || day === '6') ? 1.2 : 1;
-        totalSum += dayAvg * weight;
-        totalCount += weight;
-      }
-    });
-
-    return totalCount > 0 ? totalSum / totalCount : 0;
+  // The latest day is still in progress, so its peak isn't known yet
+  const today = Math.floor(data[data.length - 1].timestamp / DAY_MS);
+  const averagePeak = (firstDaysAgo: number): number | null => {
+    const values: number[] = [];
+    for (let i = 0; i < 30; i++) {
+      const peak = peaks.get(today - firstDaysAgo - i);
+      if (peak !== undefined) values.push(peak);
+    }
+    return values.length >= 30 * MIN_COVERAGE ? average(values) : null;
   };
 
-  // Get the last 4 weeks
-  const recentWeeks = weeks.slice(-4);
-
-  // Calculate recent trends
-  const weekAverages = recentWeeks.map(calculateWeeklyAverage);
-
-  // Calculate week-over-week growth using exponential moving average
-  const alpha = 0.7; // Weight factor for more recent weeks
-  let weightedCurrentAvg = 0;
-  let weightedPreviousAvg = 0;
-  let weightSum = 0;
-
-  for (let i = 0; i < weekAverages.length - 1; i++) {
-    const weight = Math.pow(alpha, weekAverages.length - 2 - i);
-    weightedCurrentAvg += weekAverages[i + 1] * weight;
-    weightedPreviousAvg += weekAverages[i] * weight;
-    weightSum += weight;
-  }
-
-  weightedCurrentAvg /= weightSum;
-  weightedPreviousAvg /= weightSum;
-
-  // Calculate final growth percentage
-  const growth = weightedPreviousAvg !== 0
-    ? ((weightedCurrentAvg - weightedPreviousAvg) / weightedPreviousAvg) * 100
-    : 0;
-
-  return Math.round(growth);
+  const current = averagePeak(1);
+  const previous = averagePeak(31);
+  return current === null || previous === null ? null : percentChange(current, previous);
 };
 
 export const calculateHourlyGrowthTrend = (data: ChartData[]): number => {
@@ -173,110 +163,88 @@ export const calculateHourlyGrowthTrend = (data: ChartData[]): number => {
   return Math.round(weightedSum / weightSum);
 };
 
+/**
+ * Direction of the weekly averages over the last 2-4 weeks
+ */
 export const predictTrend = (data: ChartData[]): {
-  trend: 'growing' | 'stable' | 'declining';
+  trend: PlayerStats['predictedTrend'];
   confidence: number;
 } => {
-  if (data.length < 48) return { trend: 'stable', confidence: 0 };
-
-  const playerCounts = data.map(d => d.players);
-  const baselineCount = Math.max(...playerCounts);
-
-  // Calculate daily peaks to handle daily cycles
-  const dailyPeaks: number[] = [];
-  for (let i = 0; i < playerCounts.length; i += 24) {
-    const dailySlice = playerCounts.slice(i, i + 24);
-    if (dailySlice.length > 0) {
-      dailyPeaks.push(Math.max(...dailySlice));
-    }
+  const weeks: number[] = [];
+  for (let weeksAgo = 0; weeksAgo < 4; weeksAgo++) {
+    const weekAverage = getWeekAverage(data, weeksAgo);
+    if (weekAverage === null) break;
+    weeks.unshift(weekAverage);
   }
 
-  // Calculate weekly averages to smooth out weekly patterns
-  const weeklyAverages: number[] = [];
-  for (let i = 0; i < dailyPeaks.length; i += 7) {
-    const weekSlice = dailyPeaks.slice(i, i + 7);
-    if (weekSlice.length > 0) {
-      weeklyAverages.push(weekSlice.reduce((a, b) => a + b, 0) / weekSlice.length);
-    }
+  const mean = average(weeks);
+  if (weeks.length < 2 || !mean) return { trend: 'unknown', confidence: 0 };
+
+  const { slope, r2 } = calculateLinearRegression(weeks);
+  const weeklyChange = (slope / mean) * 100;
+
+  // Smaller games fluctuate more, so they need a bigger weekly change to count as a trend
+  const threshold = mean > 100000 ? 3 : mean > 10000 ? 4 : 6;
+  const size = Math.abs(weeklyChange) / threshold;
+
+  if (size < 1) {
+    // More certain the more weeks we have and the flatter they are
+    return {
+      trend: 'stable',
+      confidence: Math.round(50 + 10 * (weeks.length - 2) + 25 * (1 - size))
+    };
   }
 
-  // Determine game size category
-  const isLargeGame = baselineCount > 100000;
-  const isMediumGame = baselineCount > 10000 && baselineCount <= 100000;
-  const isNewGame = data.length < 168; // Less than 1 week of data
-
-  // Calculate relative changes with size-specific thresholds
-  const getRelativeChange = (values: number[]): number => {
-    if (values.length < 2) return 0;
-    const recent = values.slice(-Math.min(7, values.length));
-    const first = recent[0];
-    const last = recent[recent.length - 1];
-    return first !== 0 ? ((last - first) / first) * 100 : 0;
+  // A line always fits two points perfectly, so the fit only means something from three on
+  const confidence = weeks.length === 2 ? 40 : 10 * weeks.length - 15 + 65 * r2;
+  return {
+    trend: weeklyChange > 0 ? 'growing' : 'declining',
+    confidence: Math.round(confidence)
   };
-
-  const dailyChange = getRelativeChange(dailyPeaks);
-  const weeklyChange = getRelativeChange(weeklyAverages);
-
-  // Size-specific stability thresholds
-  const getStabilityThreshold = (): number => {
-    if (isNewGame) return 15;
-    if (isLargeGame) return 5;
-    if (isMediumGame) return 8;
-    return 10;
-  };
-
-  // Calculate trend considering game size and age
-  const stabilityThreshold = getStabilityThreshold();
-
-  // For new games, focus more on recent data
-  const relevantChange = isNewGame ? dailyChange : (weeklyChange * 0.7 + dailyChange * 0.3);
-
-  // Calculate confidence
-  let confidence = 75; // Base confidence
-
-  // Adjust confidence based on data quality
-  if (isNewGame) confidence -= 15;
-  if (data.length > 720) confidence += 10; // More confident with 30+ days of data
-
-  // Adjust confidence based on consistency
-  const changeConsistency = Math.abs(dailyChange - weeklyChange);
-  confidence -= Math.min(25, changeConsistency / 2);
-
-  // Adjust confidence based on player count stability
-  const recentCounts = playerCounts.slice(-48);
-  const countVariation = Math.sqrt(
-    recentCounts.reduce((sum, count) =>
-      sum + Math.pow(count - recentCounts[0], 2), 0) / recentCounts.length
-  ) / recentCounts[0];
-  confidence -= Math.min(20, countVariation * 100);
-
-  // Determine final trend
-  let trend: 'growing' | 'stable' | 'declining';
-
-  if (Math.abs(relevantChange) < stabilityThreshold) {
-    trend = 'stable';
-    confidence = Math.min(95, confidence + 10); // More confident about stability
-  } else {
-    trend = relevantChange > 0 ? 'growing' : 'declining';
-    // Reduce confidence for extreme changes
-    if (Math.abs(relevantChange) > stabilityThreshold * 3) {
-      confidence = Math.max(50, confidence - 15);
-    }
-  }
-
-  // Ensure confidence stays within bounds
-  confidence = Math.max(0, Math.min(100, Math.round(confidence)));
-
-  return { trend, confidence };
 };
 
-export const calculateGrowth = (data: ChartData[]): number => {
-  const halfIndex = Math.floor(data.length / 2);
-  const firstHalf = data.slice(0, halfIndex);
-  const secondHalf = data.slice(halfIndex);
+/**
+ * Calculate everything shown in the stats modal
+ * @param data - Full SteamCharts history, oldest first, with at least one point
+ */
+export const calculateStats = (data: ChartData[]): PlayerStats => {
+  const lastDay = getWindow(data, 1);
+  const lastWeek = getWindow(data, 7);
+  const lastMonth = getWindow(data, 30);
 
-  const firstAvg = firstHalf.reduce((sum, item) => sum + item.players, 0) / firstHalf.length;
-  const secondAvg = secondHalf.reduce((sum, item) => sum + item.players, 0) / secondHalf.length;
+  const hourOf = (item: ChartData) => new Date(item.timestamp).getHours();
+  const dayOf = (item: ChartData) => new Date(item.timestamp).getDay();
 
-  return firstAvg ? Math.round(((secondAvg - firstAvg) / firstAvg) * 100) : 0;
+  const peak = data.reduce((max, item) => (item.players > max.players ? item : max));
+  const volatility = calculateEnhancedVolatility(lastDay);
+  const prediction = predictTrend(data);
+
+  return {
+    currentPlayers: data[data.length - 1].players,
+    peak24h: Math.max(...players(lastDay)),
+    weekAverage: roundedAverage(players(lastWeek)) ?? 0,
+    weekOverWeekGrowth: calculateWeekOverWeekGrowth(data),
+    monthAverage: roundedAverage(players(lastMonth)) ?? 0,
+    monthOverMonthGrowth: calculateMonthOverMonthGrowth(data),
+    allTimePeak: peak.players,
+    // Old points are dated midnight UTC on the 1st, which is the previous month in the Americas
+    allTimePeakDate: new Date(peak.timestamp)
+      .toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' }),
+    weekendAvg: roundedAverage(players(lastWeek.filter(item => [0, 6].includes(dayOf(item))))),
+    nightAvg: roundedAverage(players(lastWeek.filter(item => hourOf(item) < 6))),
+    dayAvg: roundedAverage(players(lastWeek.filter(item => hourOf(item) >= 6))),
+    volatility,
+    stabilityScore: calculateStabilityScore(volatility),
+    hourlyGrowth: calculateHourlyGrowthTrend(lastDay),
+    predictedTrend: prediction.trend,
+    trendConfidence: prediction.confidence
+  };
 };
+
+/**
+ * Text and color for a growth figure
+ */
+export const formatGrowth = (growth: number | null): { text: string; color: string } =>
+  growth === null
+    ? { text: 'N/A', color: '#8b929a' }
+    : { text: `${growth >= 0 ? '↑' : '↓'}${Math.abs(growth)}%`, color: growth >= 0 ? '#4DFF4D' : '#FF4D4D' };

@@ -10,6 +10,7 @@ export interface PlayerCountResult {
   success: boolean;
   count: number;
   formatted: string;
+  noData?: boolean; // Steam answered, but has no player count for this app
   error?: string;
 }
 
@@ -45,6 +46,7 @@ export const fetchPlayerCount = async (appId: string): Promise<PlayerCountResult
       success: false,
       count: 0,
       formatted: 'No data',
+      noData: true,
       error: 'Invalid API response',
     };
   } catch (error) {
