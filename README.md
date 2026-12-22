@@ -103,10 +103,10 @@
 ### Method 2: Manual Installation  
 
 1. Install [Decky Loader](https://github.com/SteamDeckHomebrew/decky-loader).  
-2. Download the latest release from the [PlayCount GitHub Releases](https://github.com/itsOwen/playcount-decky/releases).  
-3. Extract the downloaded file.  
-4. Move the extracted folder to `/homebrew/plugins/`.  
-5. Restart Decky Loader.  
+2. Download `PlayCount.zip` from the [latest GitHub release](https://github.com/itsOwen/playcount-decky/releases/latest) under **Assets**.
+3. Open Decky Loader's settings and enable **Developer Mode**.
+4. Navigate to **Developer → Install Plugin from ZIP File**.
+5. Select the downloaded `PlayCount.zip` and confirm installation.
 
 ---
 
@@ -134,7 +134,17 @@
    pnpm run build
    ```  
 
-After building, you can manually move the plugin files to `/homebrew/plugins/` on your Steam Deck.  
+#### Packaging and Testing
+
+After building, run these commands from the project root to package the compiled plugin and its metadata into a zip file:
+
+```bash
+mkdir -p PlayCount
+cp -r dist package.json plugin.json LICENSE README.md PlayCount/
+zip -r PlayCount.zip PlayCount/
+```
+
+Transfer `PlayCount.zip` to your Steam Deck and follow steps 3–5 of [Manual Installation](#method-2-manual-installation).
 
 ---
 
