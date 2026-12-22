@@ -154,6 +154,11 @@ export const PlayerStatsModal = ({ appId, closeModal }: PlayerStatsModalProps) =
                 if (!response.ok) throw new Error('Failed to fetch data');
 
                 const data = JSON.parse(await response.text());
+                if (Array.isArray(data) && data.length === 0) {
+                    setChartData([]);
+                    setIsLoading(false);
+                    return;
+                }
                 const processedData = data.map((item: [number, number]) => ({
                     timestamp: item[0],
                     players: item[1]
