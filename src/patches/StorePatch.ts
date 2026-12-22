@@ -37,15 +37,18 @@ interface HistoryModule {
 }
 
 /**
- * Get Steam's navigation history. Newer versions of Steam keep it in the main window, older ones in a module.
+ * Steam's navigation history, which newer versions of Steam keep in the main window
  */
-const findHistory = (): HistoryModule | undefined => {
-  const mainWindow = (Router as unknown as {
+const getWindowHistory = (): HistoryModule | undefined =>
+  (Router as unknown as {
     WindowStore?: { GamepadUIMainWindowInstance?: { m_history?: HistoryModule } };
-  })?.WindowStore?.GamepadUIMainWindowInstance;
-  if (mainWindow?.m_history) return mainWindow.m_history;
+  })?.WindowStore?.GamepadUIMainWindowInstance?.m_history;
 
-  return findModuleChild((m: unknown) => {
+/**
+ * Steam's navigation history in older versions of Steam. This searches all of Steam's code, so it is slow.
+ */
+const findModuleHistory = (): HistoryModule | undefined =>
+  findModuleChild((m: unknown) => {
     if (typeof m !== 'object' || m === null) return undefined;
     for (const prop in m as Record<string, unknown>) {
       const module = (m as Record<string, { m_history?: HistoryModule }>)[prop];
@@ -53,13 +56,11 @@ const findHistory = (): HistoryModule | undefined => {
     }
     return undefined;
   });
-};
 
 /**
- * How often to look for the history (ms) and how many times, as Steam's main window can open after the plugin loads
+ * How often to check for a new main window (ms), as it can open after the plugin loads
  */
-const HISTORY_SEARCH_INTERVAL = 1000;
-const MAX_HISTORY_SEARCHES = 30;
+const WINDOW_CHECK_INTERVAL = 5000;
 
 /**
  * Poll interval for checking store tabs (ms)
@@ -73,13 +74,11 @@ const STORE_POLL_INTERVAL = 1500;
 const MAX_MISSED_CHECKS = 3;
 const STORE_SEARCH_INTERVAL = 5000;
 
-
 /**
  * Patch the store page to track app IDs for player count display
  * @returns Cleanup function
  */
 export function patchStore(): () => void {
-  let oldUrl = '';
   let pollTimer: ReturnType<typeof setTimeout> | null = null;
   let lastKnownAppId: string | null = null;
   // Changes whenever tracking starts or stops, so checks still in flight know they're outdated
@@ -158,7 +157,6 @@ export function patchStore(): () => void {
     const itadTab = tabs.find((tab) => tab.url.includes('isthereanydeal.com'));
 
     if (itadTab) {
-      oldUrl = '';
       startPoll();
       return;
     }
@@ -167,18 +165,9 @@ export function patchStore(): () => void {
       missedChecks = 0;
       const appId = extractAppIdFromUrl(storeTab.url);
 
-      // Only update if URL changed or we don't have a known app ID
-      if (storeTab.url !== oldUrl || !lastKnownAppId) {
-        oldUrl = storeTab.url;
-
-        if (appId) {
-          lastKnownAppId = appId;
-          await CACHE.setValue(CACHE.APP_ID_KEY, appId);
-        } else {
-          lastKnownAppId = null;
-          await CACHE.setValue(CACHE.APP_ID_KEY, '');
-        }
-      }
+      // Write it on every check, as clearing the cache removes it
+      lastKnownAppId = appId;
+      await CACHE.setValue(CACHE.APP_ID_KEY, appId ?? '');
 
       if (currentSession === session) startPoll();
     } else {
@@ -198,15 +187,12 @@ export function patchStore(): () => void {
   // Add event listeners
   window.addEventListener('focus', handleFocus);
 
-  // Listen for navigation changes
-  let unlisten: (() => void) | null = null;
-  let searchTimer: ReturnType<typeof setTimeout> | null = null;
-
   // Address the store was opened with, or null outside the store
   let openedUrl: string | null = null;
 
-  const handleNavigation = ({ pathname, state }: Pick<HistoryInfo, 'pathname' | 'state'>): void => {
-    const url = pathname.includes(ROUTES.STEAM_WEB) ? state?.url ?? '' : null;
+  // Runs inside Steam's own navigation, so it must not fail on anything unexpected
+  const handleNavigation = (info?: Partial<HistoryInfo>): void => {
+    const url = info?.pathname?.includes(ROUTES.STEAM_WEB) ? info.state?.url ?? '' : null;
     // Steam reports the same page several times
     if (url === openedUrl) return;
 
@@ -218,25 +204,29 @@ export function patchStore(): () => void {
     }
   };
 
-  const listenToHistory = (searches: number): void => {
-    const history = findHistory();
-    if (history?.listen) {
-      unlisten = history.listen(handleNavigation);
-      // The store may already be open
-      handleNavigation({ pathname: window.location.pathname });
-    } else if (searches < MAX_HISTORY_SEARCHES) {
-      searchTimer = setTimeout(() => listenToHistory(searches + 1), HISTORY_SEARCH_INTERVAL);
-    }
+  // Listen for navigation changes
+  let history: HistoryModule | undefined;
+  let unlisten: (() => void) | null = null;
+
+  const listenTo = (newHistory: HistoryModule | undefined): void => {
+    if (!newHistory?.listen || newHistory === history) return;
+
+    unlisten?.();
+    history = newHistory;
+    unlisten = history.listen(handleNavigation);
+    // The store may already be open
+    handleNavigation({ pathname: window.location.pathname });
   };
 
   // Forget the game of an earlier session
   stopTracking();
-  listenToHistory(1);
+  listenTo(getWindowHistory() ?? findModuleHistory());
+  const windowCheck = setInterval(() => listenTo(getWindowHistory()), WINDOW_CHECK_INTERVAL);
 
   // Return cleanup function
   return () => {
     unlisten?.();
-    if (searchTimer) clearTimeout(searchTimer);
+    clearInterval(windowCheck);
     window.removeEventListener('focus', handleFocus);
     stopTracking();
   };

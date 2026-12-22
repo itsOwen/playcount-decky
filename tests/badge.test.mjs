@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import './resolve-ts.mjs';
 
-const { getBadgeLook } = await import('../src/utils/badge.ts');
+const { getBadgeLook, getStoreIconColor } = await import('../src/utils/badge.ts');
 const { DEFAULT_SETTINGS, parseSettings } = await import('../src/utils/Settings.ts');
 const { BADGE_STYLES, BADGE_THEMES } = await import('../src/constants.ts');
 
@@ -63,4 +63,16 @@ test('saved settings from version 1.7 keep their custom colors', () => {
   assert.equal('useCustomColors' in settings, false);
   assert.equal(parseSettings('{"useCustomColors":false}').badgeTheme, 'auto');
   assert.equal(parseSettings('{"useCustomColors":true,"badgeTheme":"mint"}').badgeTheme, 'mint');
+});
+
+test('an offline badge is grey, and custom colors only lose their icon color', () => {
+  const offline = getBadgeLook({ ...DEFAULT_SETTINGS, badgeTheme: 'mint' }, 'Offline');
+  assert.deepEqual([offline.box.background, offline.iconColor], ['#686868', '#b8bcbf']);
+  const custom = getBadgeLook({ ...DEFAULT_SETTINGS, badgeTheme: 'custom', customBadgeColor: '#111111' }, 'Offline');
+  assert.deepEqual([custom.box.background, custom.iconColor], ['#111111', '#b8bcbf']);
+});
+
+test('the store icon follows the color theme and is green by default', () => {
+  const getColor = badgeTheme => getStoreIconColor({ ...DEFAULT_SETTINGS, badgeTheme, customIconColor: '#123456' });
+  assert.deepEqual(['auto', 'mint', 'custom', 'unknown'].map(getColor), ['#4CAF50', '#8dffa8', '#123456', '#4CAF50']);
 });

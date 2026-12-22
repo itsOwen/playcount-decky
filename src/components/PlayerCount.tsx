@@ -8,6 +8,7 @@ import { useSettingsValue } from '../hooks/useSettings';
 import { getIconComponent } from '../utils/IconUtils';
 import { usePlayerCount } from '../hooks/usePlayerCount';
 import { createIconShadow } from '../utils/colors';
+import { getStoreIconColor } from '../utils/badge';
 import {
   ROUTES,
   COLORS,
@@ -81,7 +82,7 @@ export const PlayerCount = () => {
   if (playerCount.status !== 'ready' || !settings.showStoreCount) return null;
   if (!window.location.pathname.includes(ROUTES.STEAM_WEB)) return null;
 
-  const iconColor = settings.badgeTheme === 'custom' ? settings.customIconColor : COLORS.ICON_DEFAULT;
+  const iconColor = getStoreIconColor(settings);
   const iconSize = Math.floor(UI.ICON_BASE_SIZE * settings.storeTextSize);
   const iconData = getIconComponent(settings.storeIconType, iconColor, iconSize);
 

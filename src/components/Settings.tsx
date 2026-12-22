@@ -206,15 +206,15 @@ export const Settings = () => {
               handleDropdown('badgeStyle')
             ),
 
-          settings.showLibraryCount &&
-            createDropdownRow(
-              'badge-theme-row',
-              'Color Theme',
-              'By Player Count changes color with the number of players',
-              badgeThemeOptions,
-              settings.badgeTheme,
-              handleDropdown('badgeTheme')
-            ),
+          // Also colors the icon on store pages, so it stays available without the badge
+          createDropdownRow(
+            'badge-theme-row',
+            'Color Theme',
+            'Colors of the badge and the store icon',
+            badgeThemeOptions,
+            settings.badgeTheme,
+            handleDropdown('badgeTheme')
+          ),
 
           // The menu covers part of the page, so show here what the badge looks like
           settings.showLibraryCount && (
@@ -297,14 +297,16 @@ export const Settings = () => {
   const customColorsSection = settings.badgeTheme === 'custom' && (
     <PanelSection title="Custom Colors" key="custom-colors">
       {/* Minimal has no background to color */}
-      {settings.badgeStyle !== 'minimal' && (
+      {settings.showLibraryCount && settings.badgeStyle !== 'minimal' && (
         <PanelSectionRow>
           {getColorSlider('Badge Color', settings.customBadgeColor, handleColorChange('customBadgeColor'))}
         </PanelSectionRow>
       )}
-      <PanelSectionRow>
-        {getColorSlider('Text Color', settings.customTextColor, handleColorChange('customTextColor'))}
-      </PanelSectionRow>
+      {settings.showLibraryCount && (
+        <PanelSectionRow>
+          {getColorSlider('Text Color', settings.customTextColor, handleColorChange('customTextColor'))}
+        </PanelSectionRow>
+      )}
       <PanelSectionRow>
         {getColorSlider('Icon Color', settings.customIconColor, handleColorChange('customIconColor'))}
       </PanelSectionRow>

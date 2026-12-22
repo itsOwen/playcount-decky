@@ -33,6 +33,7 @@ export const usePlayerCount = (appId: string | undefined, enabled: boolean): Pla
     let cancelled = false;
     let lastSent = 0;
     let lastShown = 0;
+    let delay: number = TIMING.PLAYER_COUNT_REFRESH;
 
     const refresh = async () => {
       const request = ++lastSent;
@@ -41,8 +42,13 @@ export const usePlayerCount = (appId: string | undefined, enabled: boolean): Pla
       if (cancelled || request < lastShown) return;
       lastShown = request;
 
-      // Apps without a player count won't get one while the page is open
-      if (result.noData) clearInterval(interval);
+      // Most apps without a player count never get one, so check them less often
+      const newDelay = result.noData ? TIMING.NO_DATA_REFRESH : TIMING.PLAYER_COUNT_REFRESH;
+      if (newDelay !== delay) {
+        delay = newDelay;
+        clearInterval(interval);
+        interval = setInterval(refresh, delay);
+      }
 
       setStored((previous: StoredCount | null) => {
         const now = Date.now();
@@ -61,7 +67,7 @@ export const usePlayerCount = (appId: string | undefined, enabled: boolean): Pla
       });
     };
 
-    const interval = setInterval(refresh, TIMING.PLAYER_COUNT_REFRESH);
+    let interval = setInterval(refresh, delay);
     refresh();
 
     return () => {

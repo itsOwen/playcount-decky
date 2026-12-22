@@ -47,26 +47,6 @@ export interface ChartDataPoint {
 export type BadgePosition = 'top-left' | 'top-right';
 export type IconType = 'dot' | 'circle' | 'users' | 'signal' | 'pulse';
 
-export interface PluginSettings {
-  showLibraryCount: boolean;
-  showStoreCount: boolean;
-  badgeSize: number;
-  badgePosition: BadgePosition;
-  roundedCorners: boolean;
-  enableCountAnimation: boolean;
-  storeTextSize: number;
-  storeTextPosition: number;
-  storeTextBottom: string;
-  hideStoreOnlineText: boolean;
-  hideLibraryOnlineText: boolean;
-  useCustomColors: boolean;
-  customBadgeColor: string;
-  customTextColor: string;
-  customIconColor: string;
-  libraryIconType: IconType;
-  storeIconType: IconType;
-}
-
 // Cache types
 export interface CacheItem<T = unknown> {
   value: T;
@@ -101,24 +81,4 @@ export interface ColorPickerProps {
 export interface PlayerStatsModalProps {
   appId: string;
   closeModal?: () => void;
-}
-
-// Tab props for PlayerStats
-export interface StatsTabProps {
-  stats: PlayerStats;
-}
-
-export interface TrendsTabProps {
-  chartData: ChartDataPoint[];
-}
-
-export interface AnalysisTabProps {
-  stats: PlayerStats;
-  extendedStats: ExtendedStats;
-  chartData: ChartDataPoint[];
-}
-
-export interface InsightsTabProps {
-  stats: PlayerStats;
-  extendedStats: ExtendedStats;
 }

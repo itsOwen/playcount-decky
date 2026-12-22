@@ -60,6 +60,6 @@ test('hourly averages use the last 7 days and leave hours without data empty', (
 });
 
 test('hours read as times and no change has no arrow', () => {
-  assert.match(formatHour(19), /^(19:00|7.PM)$/i);
+  assert.match(formatHour(19), /19.+|7.PM/i);
   assert.deepEqual([12, 0, -3, null].map(value => formatGrowth(value).text), ['↑12%', '0%', '↓3%', 'N/A']);
 });

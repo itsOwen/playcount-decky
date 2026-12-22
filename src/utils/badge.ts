@@ -55,6 +55,12 @@ const getPalette = (settings: Settings, count: string): Palette => {
   return { fill, text: '#ffffff', icon: COLORS.ICON_DEFAULT, accent: LIGHT_BADGE_COLORS[fill] };
 };
 
+/**
+ * Color of the icon on store pages
+ */
+export const getStoreIconColor = ({ badgeTheme, customIconColor }: Settings): string =>
+  badgeTheme === 'custom' ? customIconColor : THEMES[badgeTheme]?.accent ?? COLORS.ICON_DEFAULT;
+
 export interface BadgeLook {
   box: CSSProperties;
   labelColor: string;

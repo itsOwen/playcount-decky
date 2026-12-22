@@ -70,7 +70,7 @@ export function patchLibrary(): () => void {
                 !!(x?.props?.children?.props?.overview)
             )?.props?.children,
         ],
-        (_args: unknown[], ret?: unknown) => {
+        (args: unknown[], ret?: unknown) => {
           try {
             const container = findInReactTree(
               ret,
@@ -85,7 +85,9 @@ export function patchLibrary(): () => void {
               return ret;
             }
 
-            const appId = extractLibraryAppId();
+            // The address can still be the one of the previous page
+            const overview = (args?.[0] as { overview?: { appid?: number } } | undefined)?.overview;
+            const appId = overview?.appid ? String(overview.appid) : extractLibraryAppId();
 
             if (appId) {
               if (container.props.children) {

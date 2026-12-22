@@ -19,12 +19,16 @@ export const getTimeframe = (data: ChartData[], days: number): ChartData[] => {
   return data.filter(point => point.timestamp > cutoff);
 };
 
+// Points older than 30 days are dated midnight UTC, which is the day before in the Americas
+const isDatedInUtc = (span: number): boolean => span > 31 * DAY_MS;
+
 export const getTickFormat = (span: number): Intl.DateTimeFormatOptions => {
+  const timeZone = isDatedInUtc(span) ? 'UTC' : undefined;
   if (span <= DAY_MS) return { hour: '2-digit', minute: '2-digit' };
   if (span <= 7 * DAY_MS) return { weekday: 'short', hour: 'numeric' };
-  if (span <= 180 * DAY_MS) return { month: 'short', day: 'numeric' };
-  if (span <= 3 * 365 * DAY_MS) return { month: 'short', year: 'numeric' };
-  return { year: 'numeric' };
+  if (span <= 180 * DAY_MS) return { month: 'short', day: 'numeric', timeZone };
+  if (span <= 3 * 365 * DAY_MS) return { month: 'short', year: 'numeric', timeZone };
+  return { year: 'numeric', timeZone };
 };
 
 // Smallest round step (1, 2, 2.5 or 5 times a power of ten) that gives at most three lines
@@ -89,7 +93,7 @@ export const formatCompact = (value: number): string =>
 export const formatTimes = (times: number[]): string[] => {
   const format = getTickFormat(times[times.length - 1] - times[0]);
   // Evenly spaced labels could show the same year twice, so add the month
-  const formatter = new Intl.DateTimeFormat(undefined, format.year ? { month: 'short', year: 'numeric' } : format);
+  const formatter = new Intl.DateTimeFormat(undefined, format.year ? { ...format, month: 'short' } : format);
   return times.map(time => formatter.format(time));
 };
 
@@ -102,8 +106,7 @@ export const formatMoment = (timestamp: number, span: number): string =>
     span <= DAY_MS
       ? { hour: 'numeric', minute: '2-digit' }
       : span <= 180 * DAY_MS
-        ? { month: 'short', day: 'numeric' }
-        // Old points are dated midnight UTC on the 1st, which is the previous month in the Americas
+        ? { month: 'short', day: 'numeric', timeZone: isDatedInUtc(span) ? 'UTC' : undefined }
         : { month: 'short', year: 'numeric', timeZone: 'UTC' }
   );
 

@@ -3,13 +3,13 @@ import { Focusable, NavEntryPositionPreferences } from '@decky/ui';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import { ChartData, CustomTooltipProps } from './types';
 import { ChoiceButton } from './ChoiceButton';
-import { TIMEFRAMES, getTimeframe, getTickFormat } from './chart';
+import { TIMEFRAMES, formatCompact, getTimeframe, getTickFormat } from './chart';
 
 // One label per year, instead of repeating a year wherever a label fits
 const getYearTicks = (start: number, end: number): number[] => {
   const ticks: number[] = [];
-  for (let year = new Date(start).getFullYear() + 1; ; year++) {
-    const tick = new Date(year, 0, 1).getTime();
+  for (let year = new Date(start).getUTCFullYear() + 1; ; year++) {
+    const tick = Date.UTC(year, 0, 1);
     if (tick > end) return ticks;
     ticks.push(tick);
   }
@@ -104,7 +104,8 @@ export const TrendsTab = ({ chartData }: TrendsTabProps) => {
               stroke="#B4C7DC"
             />
             <YAxis
-              tickFormatter={value => value.toLocaleString()}
+              width={48}
+              tickFormatter={formatCompact}
               tick={{ fontSize: 12 }}
               stroke="#B4C7DC"
             />

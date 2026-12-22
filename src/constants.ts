@@ -14,6 +14,7 @@ export const API = {
 // Timing constants (in milliseconds)
 export const TIMING = {
   PLAYER_COUNT_REFRESH: 30000,      // 30 seconds
+  NO_DATA_REFRESH: 1000 * 60 * 5,   // 5 minutes for apps without a player count
   CACHE_EXPIRY_SHORT: 1000 * 60 * 5,  // 5 minutes for player count
   CACHE_EXPIRY_LONG: 1000 * 60 * 30,  // 30 minutes for other data
   CACHE_CLEANUP_INTERVAL: 1000 * 60 * 5, // 5 minutes
@@ -34,7 +35,6 @@ export const UI = {
   BADGE_BASE_SIZE: 12,
   ICON_BASE_SIZE: 14,
   STORE_TEXT_BASE_SIZE: 12,
-  DEFAULT_PADDING: 4,
   DEFAULT_GAP: 8,
 } as const;
 
@@ -98,27 +98,6 @@ export const PLAYER_THRESHOLDS = {
   HIGH: 10000,
   MEDIUM: 5000,
   LOW: 1000,
-} as const;
-
-// Default settings
-export const DEFAULT_SETTINGS = {
-  showLibraryCount: true,
-  showStoreCount: true,
-  badgeSize: 1,
-  badgePosition: 'top-right' as const,
-  roundedCorners: true,
-  enableCountAnimation: true,
-  storeTextSize: 1,
-  storeTextPosition: 50,
-  storeTextBottom: '16px',
-  hideStoreOnlineText: false,
-  hideLibraryOnlineText: false,
-  useCustomColors: false,
-  customBadgeColor: '#4B9EEA',
-  customTextColor: '#ffffff',
-  customIconColor: '#4CAF50',
-  libraryIconType: 'dot' as const,
-  storeIconType: 'dot' as const,
 } as const;
 
 // Icon types available
