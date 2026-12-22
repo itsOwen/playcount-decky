@@ -136,12 +136,38 @@ export const BADGE_POSITIONS = [
   { value: 'top-left', label: 'Top Left' },
 ] as const;
 
+// Styles for the stats popup
+export const POPUP_STYLES = [
+  { value: 'native', label: 'Native' },
+  { value: 'skyline', label: 'Skyline' },
+  { value: 'classic', label: 'Classic' },
+] as const;
+
+// Styles and color themes for the library badge
+export const BADGE_STYLES = [
+  { value: 'classic', label: 'Classic' },
+  { value: 'native', label: 'Native' },
+  { value: 'skyline', label: 'Skyline' },
+  { value: 'outline', label: 'Outline' },
+  { value: 'minimal', label: 'Minimal' },
+] as const;
+
+export const BADGE_THEMES = [
+  { value: 'auto', label: 'By Player Count' },
+  { value: 'blue', label: 'Steam Blue' },
+  { value: 'mint', label: 'Mint' },
+  { value: 'gold', label: 'Gold' },
+  { value: 'red', label: 'Red' },
+  { value: 'purple', label: 'Purple' },
+  { value: 'mono', label: 'Mono' },
+  { value: 'custom', label: 'Custom' },
+] as const;
+
 // Number formatting
 export const NUMBER_FORMAT_LOCALE = 'en-US';
 
 // Route patterns
 export const ROUTES = {
-  LIBRARY_APP: '/library/app/',
   STEAM_WEB: '/steamweb',
 } as const;
 

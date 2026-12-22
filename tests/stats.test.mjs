@@ -5,11 +5,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   calculateEnhancedVolatility,
+  calculateHourlyGrowthTrend,
   calculateMonthOverMonthGrowth,
   calculateStats,
   calculateWeekOverWeekGrowth,
+  calculateStabilityScore,
   formatGrowth,
   predictTrend,
+  removeFailedReadings,
 } from '../src/components/PlayerStats/utils.ts';
 
 const HOUR = 60 * 60 * 1000;
@@ -60,6 +63,17 @@ test('month over month compares daily peaks with daily peaks', () => {
   assert.equal(calculateMonthOverMonthGrowth(steamCharts({ dailyPeak: 28000 })), -50);
 });
 
+test('month over month ignores the current, unfinished day', () => {
+  const data = steamCharts();
+  data[data.length - 1].players = 10 * 14000;
+  assert.equal(calculateMonthOverMonthGrowth(data), 0);
+});
+
+test('comparisons need most of both periods', () => {
+  const thinned = hourly(720).filter((item, i) => i > 720 - 168 || i % 2 === 0);
+  assert.equal(calculateWeekOverWeekGrowth(thinned), null);
+});
+
 test('month over month needs two months of data', () => {
   assert.equal(calculateMonthOverMonthGrowth(hourly(720)), null);
   assert.equal(calculateMonthOverMonthGrowth([]), null);
@@ -71,6 +85,15 @@ test('trend detects steady growth and decline', () => {
   assert.equal(predictTrend(hourly(720, END, change(-0.1))).trend, 'declining');
   assert.equal(predictTrend(hourly(720, END, change(0.01))).trend, 'stable');
   assert.equal(predictTrend(hourly(720)).trend, 'stable');
+  // Small games need a bigger change: 5% a week is a trend at 100,000 players but not at 10,000
+  assert.equal(predictTrend(hourly(720, END, daysAgo => 0.5 * change(0.05)(daysAgo))).trend, 'stable');
+  assert.equal(predictTrend(hourly(720, END, daysAgo => 20 * change(0.05)(daysAgo))).trend, 'growing');
+});
+
+test('a steady trend and a flat line are described with high confidence', () => {
+  assert.deepEqual(predictTrend(hourly(720)), { trend: 'stable', confidence: 95 });
+  const twoWeeks = predictTrend(hourly(14 * 24, END, daysAgo => (daysAgo < 7 ? 2 : 1)));
+  assert.deepEqual(twoWeeks, { trend: 'growing', confidence: 40 });
 });
 
 test('trend is less confident when the weeks go up and down', () => {
@@ -91,8 +114,65 @@ test('volatility counts recent changes more than old ones', () => {
   assert.ok(calculateEnhancedVolatility(spikeAt(21)) > calculateEnhancedVolatility(spikeAt(2)));
 });
 
-test('volatility is 0 when nobody is playing', () => {
-  assert.equal(calculateEnhancedVolatility(hourly(24, END, () => 0)), 0);
+test('daily figures are unknown when nobody is playing or too many hours are missing', () => {
+  for (const data of [hourly(24, END, () => 0), hourly(3), hourly(17), []]) {
+    assert.equal(calculateEnhancedVolatility(data), null);
+    assert.equal(calculateHourlyGrowthTrend(data), null);
+  }
+  const { volatility, stabilityScore, hourlyGrowth } = calculateStats(hourly(3));
+  assert.deepEqual([volatility, stabilityScore, hourlyGrowth], [null, null, null]);
+});
+
+const constantGrowth = (count, perHour) =>
+  Array.from({ length: count }, (_, i) => ({ timestamp: END - (count - 1 - i) * HOUR, players: 10000 * Math.pow(perHour, i) }));
+
+test('hourly growth matches a known change, even with a few hours missing', () => {
+  assert.equal(calculateHourlyGrowthTrend(constantGrowth(24, 1.05)), 5);
+  assert.equal(calculateHourlyGrowthTrend(constantGrowth(24, 0.95)), -5);
+  assert.equal(calculateHourlyGrowthTrend(constantGrowth(20, 1.05)), 5);
+  assert.equal(calculateStats(constantGrowth(24, 1.05)).hourlyGrowth, 5);
+});
+
+test('volatility and stability match a known change', () => {
+  assert.equal(calculateEnhancedVolatility(constantGrowth(24, 1.1)), 10);
+  assert.equal(calculateStabilityScore(0), 100);
+  assert.equal(calculateStabilityScore(19), 73);
+  assert.equal(calculateStabilityScore(100), 0);
+});
+
+test('failed SteamCharts readings are removed, real zeros are kept', () => {
+  const points = players => players.map((count, i) => ({ timestamp: i * HOUR, players: count }));
+  const clean = players => removeFailedReadings(points(players)).map(item => item.players);
+  assert.deepEqual(clean([5000, 0, 5100]), [5000, 5100]);
+  assert.deepEqual(clean([5000, 5100, 0]), [5000, 5100]);
+  assert.deepEqual(clean([5000, 0, 0, 0]), [5000, 0, 0, 0]);
+  assert.deepEqual(clean([2, 0, 1, 0]), [2, 0, 1, 0]);
+  assert.deepEqual(clean([0]), [0]);
+});
+
+test('each period only uses its own points', () => {
+  // Players: 100 in the last day, 200 in the last week, 400 in the last 30 days
+  const stats = calculateStats(steamCharts({ scale: daysAgo => (daysAgo < 1 ? 100 : daysAgo < 7 ? 200 : 400) }).map(item => {
+    const daysAgo = (END - item.timestamp) / DAY;
+    return daysAgo < 30 ? { ...item, players: daysAgo < 1 ? 100 : daysAgo < 7 ? 200 : 400 } : item;
+  }));
+  assert.equal(stats.currentPlayers, 100);
+  assert.equal(stats.lastUpdated, END);
+  assert.equal(stats.peak24h, 100);
+  assert.equal(stats.weekAverage, Math.round((100 + 6 * 200) / 7));
+  assert.equal(stats.monthAverage, Math.round((100 + 6 * 200 + 23 * 400) / 30));
+});
+
+test('weekend, night and day averages use the right hours', () => {
+  const at = (day, hour) => day === 0 || day === 6 ? 300 : hour < 6 ? 100 : 200;
+  const data = hourly(7 * 24).map(item => {
+    const date = new Date(item.timestamp);
+    return { ...item, players: at(date.getDay(), date.getHours()) };
+  });
+  const stats = calculateStats(data);
+  assert.equal(stats.weekendAvg, 300);
+  assert.equal(stats.nightAvg, Math.round((2 * 300 + 5 * 100) / 7));
+  assert.equal(stats.dayAvg, Math.round((2 * 300 + 5 * 200) / 7));
 });
 
 test('stats never contain NaN or infinite values, even for brand-new games', () => {

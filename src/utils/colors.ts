@@ -40,7 +40,7 @@ export const getBadgeColor = (
     return customColor;
   }
 
-  if (!count || count === 'No data' || count === 'Error') {
+  if (!count) {
     return COLORS.BADGE_INACTIVE;
   }
 

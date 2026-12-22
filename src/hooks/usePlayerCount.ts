@@ -31,10 +31,18 @@ export const usePlayerCount = (appId: string | undefined, enabled: boolean): Pla
 
     // Set once this game is no longer shown, so a late reply can't replace a newer count
     let cancelled = false;
+    let lastSent = 0;
+    let lastShown = 0;
 
     const refresh = async () => {
+      const request = ++lastSent;
       const result = await fetchPlayerCount(appId);
-      if (cancelled) return;
+      // Slow replies can arrive after newer ones
+      if (cancelled || request < lastShown) return;
+      lastShown = request;
+
+      // Apps without a player count won't get one while the page is open
+      if (result.noData) clearInterval(interval);
 
       setStored((previous: StoredCount | null) => {
         const now = Date.now();
@@ -53,12 +61,14 @@ export const usePlayerCount = (appId: string | undefined, enabled: boolean): Pla
       });
     };
 
-    refresh();
     const interval = setInterval(refresh, TIMING.PLAYER_COUNT_REFRESH);
+    refresh();
 
     return () => {
       cancelled = true;
       clearInterval(interval);
+      // Start fresh next time instead of showing a count that may be hours old
+      setStored(null);
     };
   }, [appId, enabled]);
 

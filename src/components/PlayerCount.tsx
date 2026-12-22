@@ -81,7 +81,7 @@ export const PlayerCount = () => {
   if (playerCount.status !== 'ready' || !settings.showStoreCount) return null;
   if (!window.location.pathname.includes(ROUTES.STEAM_WEB)) return null;
 
-  const iconColor = settings.useCustomColors ? settings.customIconColor : COLORS.ICON_DEFAULT;
+  const iconColor = settings.badgeTheme === 'custom' ? settings.customIconColor : COLORS.ICON_DEFAULT;
   const iconSize = Math.floor(UI.ICON_BASE_SIZE * settings.storeTextSize);
   const iconData = getIconComponent(settings.storeIconType, iconColor, iconSize);
 

@@ -1,16 +1,33 @@
-import type { ChartData, PlayerStats } from './types';
+import type { ChartData, PlayerStats, Tone } from './types';
+
+// Size of the popup in every style. It fits the Steam Deck with room to spare.
+export const POPUP_SIZE = { width: 720, height: 428 };
 
 /*
  * SteamCharts history gets coarser with age: hourly player counts for the last
  * 30 days, then one point per day holding that day's PEAK for the 60 days before
  * that, then one point per month holding that month's peak. Averages must only
  * use the hourly part; comparisons reaching further back must use daily peaks.
+ * Games with few or no players can have gaps and irregular points at any age.
  */
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
 // Share of a period that must have data before we compare it with another one
 const MIN_COVERAGE = 0.75;
+
+// A drop from at least this many players to 0 and back within an hour is a failed reading
+const MIN_PLAYERS_BEFORE_OUTAGE = 100;
+
+/**
+ * Remove the single zeros SteamCharts records when it can't reach Steam
+ */
+export const removeFailedReadings = (data: ChartData[]): ChartData[] =>
+  data.filter((item, i) => {
+    if (item.players !== 0 || i === 0) return true;
+    const next = data[i + 1];
+    return data[i - 1].players < MIN_PLAYERS_BEFORE_OUTAGE || (next !== undefined && next.players < MIN_PLAYERS_BEFORE_OUTAGE);
+  });
 
 const average = (values: number[]): number | null =>
   values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : null;
@@ -79,10 +96,16 @@ export const calculateLinearRegression = (yValues: number[]): { slope: number; i
   return { slope, intercept, r2 };
 };
 
+// Whether hourly data for one day is complete enough to describe that day
+const coversDay = (data: ChartData[]): boolean => data.length >= 24 * MIN_COVERAGE;
+
 /**
- * Average hour-to-hour change in percent, with recent hours counting the most
+ * Average hour-to-hour change over a day in percent, with recent hours counting the most
+ * @returns Volatility, or null if there isn't enough data
  */
-export const calculateEnhancedVolatility = (data: ChartData[], decayFactor: number = 0.94): number => {
+export const calculateEnhancedVolatility = (data: ChartData[], decayFactor: number = 0.94): number | null => {
+  if (!coversDay(data)) return null;
+
   let weightSum = 0;
   let volatilitySum = 0;
 
@@ -97,7 +120,7 @@ export const calculateEnhancedVolatility = (data: ChartData[], decayFactor: numb
     weightSum += weight;
   }
 
-  return weightSum > 0 ? Math.round(volatilitySum / weightSum) : 0;
+  return weightSum > 0 ? Math.round(volatilitySum / weightSum) : null;
 };
 
 export const calculateStabilityScore = (volatility: number): number => {
@@ -145,11 +168,15 @@ export const calculateMonthOverMonthGrowth = (data: ChartData[]): number | null 
   return current === null || previous === null ? null : percentChange(current, previous);
 };
 
-export const calculateHourlyGrowthTrend = (data: ChartData[]): number => {
-  if (data.length < 24) return 0;
+/**
+ * Average change per hour over a day in percent, with recent hours counting the most
+ * @returns Change in percent, or null if there isn't enough data
+ */
+export const calculateHourlyGrowthTrend = (data: ChartData[]): number | null => {
+  if (!coversDay(data)) return null;
 
-  const last24Hours = data.slice(-24);
-  const movingAvg = calculateMovingAverage(last24Hours.map(d => d.players), 3);
+  const movingAvg = calculateMovingAverage(players(data), 3);
+  if (movingAvg.every(value => value === 0)) return null;
 
   const hourlyChanges = movingAvg.slice(1).map((val, i) => {
     const prevVal = movingAvg[i];
@@ -221,6 +248,7 @@ export const calculateStats = (data: ChartData[]): PlayerStats => {
 
   return {
     currentPlayers: data[data.length - 1].players,
+    lastUpdated: data[data.length - 1].timestamp,
     peak24h: Math.max(...players(lastDay)),
     weekAverage: roundedAverage(players(lastWeek)) ?? 0,
     weekOverWeekGrowth: calculateWeekOverWeekGrowth(data),
@@ -229,12 +257,12 @@ export const calculateStats = (data: ChartData[]): PlayerStats => {
     allTimePeak: peak.players,
     // Old points are dated midnight UTC on the 1st, which is the previous month in the Americas
     allTimePeakDate: new Date(peak.timestamp)
-      .toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' }),
+      .toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }),
     weekendAvg: roundedAverage(players(lastWeek.filter(item => [0, 6].includes(dayOf(item))))),
     nightAvg: roundedAverage(players(lastWeek.filter(item => hourOf(item) < 6))),
     dayAvg: roundedAverage(players(lastWeek.filter(item => hourOf(item) >= 6))),
     volatility,
-    stabilityScore: calculateStabilityScore(volatility),
+    stabilityScore: volatility === null ? null : calculateStabilityScore(volatility),
     hourlyGrowth: calculateHourlyGrowthTrend(lastDay),
     predictedTrend: prediction.trend,
     trendConfidence: prediction.confidence
@@ -242,9 +270,34 @@ export const calculateStats = (data: ChartData[]): PlayerStats => {
 };
 
 /**
- * Text and color for a growth figure
+ * SteamCharts can stop updating a game for days, so an old count isn't the current one
  */
-export const formatGrowth = (growth: number | null): { text: string; color: string } =>
-  growth === null
-    ? { text: 'N/A', color: '#8b929a' }
-    : { text: `${growth >= 0 ? '↑' : '↓'}${Math.abs(growth)}%`, color: growth >= 0 ? '#4DFF4D' : '#FF4D4D' };
+export const isCountRecent = (stats: PlayerStats): boolean => Date.now() - stats.lastUpdated < 3 * HOUR_MS;
+
+export const formatLastDate = (stats: PlayerStats): string =>
+  new Date(stats.lastUpdated).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
+/**
+ * Average players in each hour of the day over the last 7 days, or null for hours without data
+ */
+export const getHourlyAverages = (data: ChartData[]): Array<number | null> => {
+  const hours: number[][] = Array.from({ length: 24 }, () => []);
+  for (const { timestamp, players } of getWindow(data, 7)) hours[new Date(timestamp).getHours()].push(players);
+  return hours.map(roundedAverage);
+};
+
+/**
+ * Text and tone for a growth figure
+ */
+export const formatGrowth = (growth: number | null): { text: string; tone: Tone } => {
+  if (growth === null) return { text: 'N/A', tone: 'none' };
+  if (growth === 0) return { text: '0%', tone: 'none' };
+  return growth > 0 ? { text: `↑${growth}%`, tone: 'good' } : { text: `↓${-growth}%`, tone: 'bad' };
+};
+
+/**
+ * Scale that makes the popup fit in the given space. It is never enlarged, so it has the same size on every screen
+ * that has room for it.
+ */
+export const getPopupScale = (width: number, height: number): number =>
+  Math.min(1, width / POPUP_SIZE.width, height / POPUP_SIZE.height);

@@ -17,12 +17,30 @@ import { Settings as SettingsType } from '../utils/Settings';
 import { CACHE } from '../utils/Cache';
 import { iconOptions } from '../utils/IconUtils';
 import { getColorSlider } from './ColorPicker';
-import { BADGE_POSITIONS } from '../constants';
+import { BadgeFace } from './BadgeFace';
+import { BADGE_POSITIONS, BADGE_STYLES, BADGE_THEMES, POPUP_STYLES } from '../constants';
 
 const { useCallback, useMemo } = window.SP_REACT;
 
 // Position options for dropdown
 const positionOptions = BADGE_POSITIONS.map(({ value, label }) => ({
+  data: value,
+  label,
+}));
+
+// Badge style and color theme options for dropdowns
+const badgeStyleOptions = BADGE_STYLES.map(({ value, label }) => ({
+  data: value,
+  label,
+}));
+
+const badgeThemeOptions = BADGE_THEMES.map(({ value, label }) => ({
+  data: value,
+  label,
+}));
+
+// Popup style options for dropdown
+const popupStyleOptions = POPUP_STYLES.map(({ value, label }) => ({
   data: value,
   label,
 }));
@@ -145,6 +163,24 @@ export const Settings = () => {
     [updateSetting]
   );
 
+  // Stats Popup Section
+  const statsPopupSection = useMemo(
+    () =>
+      window.SP_REACT.createElement(
+        PanelSection,
+        { title: 'Stats Popup', key: 'stats-popup-settings' },
+        createDropdownRow(
+          'popup-style-row',
+          'Popup Style',
+          'Choose how the popup looks when you open the player count badge',
+          popupStyleOptions,
+          settings.popupStyle,
+          handleDropdown('popupStyle')
+        )
+      ),
+    [settings.popupStyle, handleDropdown]
+  );
+
   // Library Badge Section
   const libraryBadgeSection = useMemo(
     () =>
@@ -158,6 +194,38 @@ export const Settings = () => {
             'Show player count badge in game library',
             settings.showLibraryCount,
             handleToggle('showLibraryCount')
+          ),
+
+          settings.showLibraryCount &&
+            createDropdownRow(
+              'badge-style-row',
+              'Badge Style',
+              'Choose the shape of the player count badge',
+              badgeStyleOptions,
+              settings.badgeStyle,
+              handleDropdown('badgeStyle')
+            ),
+
+          settings.showLibraryCount &&
+            createDropdownRow(
+              'badge-theme-row',
+              'Color Theme',
+              'By Player Count changes color with the number of players',
+              badgeThemeOptions,
+              settings.badgeTheme,
+              handleDropdown('badgeTheme')
+            ),
+
+          // The menu covers part of the page, so show here what the badge looks like
+          settings.showLibraryCount && (
+            <PanelSectionRow key="badge-preview-row">
+              <div
+                aria-label="Badge preview"
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '64px', margin: '8px 0', borderRadius: '4px', background: '#3a4655' }}
+              >
+                <BadgeFace count="12,345" settings={settings} />
+              </div>
+            </PanelSectionRow>
           ),
 
           settings.showLibraryCount &&
@@ -212,6 +280,7 @@ export const Settings = () => {
             ),
 
           settings.showLibraryCount &&
+            settings.badgeStyle !== 'minimal' &&
             createToggleRow(
               'rounded-corners-row',
               'Rounded Corners',
@@ -221,65 +290,25 @@ export const Settings = () => {
             ),
         ].filter(Boolean)
       ),
-    [
-      settings.showLibraryCount,
-      settings.badgePosition,
-      settings.libraryIconType,
-      settings.enableCountAnimation,
-      settings.badgeSize,
-      settings.hideLibraryOnlineText,
-      settings.roundedCorners,
-      handleToggle,
-      handleDropdown,
-      handleSlider,
-    ]
+    [settings, handleToggle, handleDropdown, handleSlider]
   );
 
-  // Badge Colors Section
-  const badgeColorsSection = useMemo(
-    () =>
-      window.SP_REACT.createElement(
-        PanelSection,
-        { title: 'Badge Colors', key: 'badge-colors' },
-        [
-          createToggleRow(
-            'use-custom-colors-row',
-            'Use Custom Colors',
-            'Override default badge colors',
-            settings.useCustomColors,
-            handleToggle('useCustomColors')
-          ),
-
-          settings.useCustomColors &&
-            window.SP_REACT.createElement(
-              PanelSectionRow,
-              { key: 'badge-color-row' },
-              getColorSlider('Badge Color', settings.customBadgeColor, handleColorChange('customBadgeColor'))
-            ),
-
-          settings.useCustomColors &&
-            window.SP_REACT.createElement(
-              PanelSectionRow,
-              { key: 'text-color-row' },
-              getColorSlider('Text Color', settings.customTextColor, handleColorChange('customTextColor'))
-            ),
-
-          settings.useCustomColors &&
-            window.SP_REACT.createElement(
-              PanelSectionRow,
-              { key: 'icon-color-row' },
-              getColorSlider('Icon Color', settings.customIconColor, handleColorChange('customIconColor'))
-            ),
-        ].filter(Boolean)
-      ),
-    [
-      settings.useCustomColors,
-      settings.customBadgeColor,
-      settings.customTextColor,
-      settings.customIconColor,
-      handleToggle,
-      handleColorChange,
-    ]
+  // Custom Colors Section, only for the Custom color theme
+  const customColorsSection = settings.badgeTheme === 'custom' && (
+    <PanelSection title="Custom Colors" key="custom-colors">
+      {/* Minimal has no background to color */}
+      {settings.badgeStyle !== 'minimal' && (
+        <PanelSectionRow>
+          {getColorSlider('Badge Color', settings.customBadgeColor, handleColorChange('customBadgeColor'))}
+        </PanelSectionRow>
+      )}
+      <PanelSectionRow>
+        {getColorSlider('Text Color', settings.customTextColor, handleColorChange('customTextColor'))}
+      </PanelSectionRow>
+      <PanelSectionRow>
+        {getColorSlider('Icon Color', settings.customIconColor, handleColorChange('customIconColor'))}
+      </PanelSectionRow>
+    </PanelSection>
   );
 
   // Store Footer Section
@@ -412,7 +441,7 @@ export const Settings = () => {
     [resetSettings, handleClearCache]
   );
 
-  return [libraryBadgeSection, badgeColorsSection, storeFooterSection, resetSection];
+  return [statsPopupSection, libraryBadgeSection, customColorsSection, storeFooterSection, resetSection];
 };
 
 export default Settings;

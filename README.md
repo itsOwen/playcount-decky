@@ -36,9 +36,10 @@
 
 ### Customization Options
 - **Badge Customization**:
+  - Five styles: Classic, Native, Skyline, Outline and Minimal
+  - Color themes, or custom colors for badge, text and icon
   - Adjustable size
   - Rounded or sharp corners
-  - Custom colors for badge and text
   - Show/hide "Online" text
   - Multiple icon options
 - **Store Display Settings**:
@@ -51,6 +52,7 @@
 ### Interactive Features
 - **Click Actions**: 
   - Quick access to detailed stats modal
+  - Three popup styles to choose from: Native (default), Skyline and Classic
   - Direct link to SteamCharts (Ctrl+Click)
   - Interactive charts and graphs
 - **Cached Data**: Efficient data storage to reduce API calls
@@ -134,7 +136,7 @@
    pnpm run build
    ```  
 
-To run the tests for the stats calculations (needs Node.js 22.18 or higher):
+To run the tests (needs Node.js 22.18 or higher):
 ```bash
 pnpm test
 ```
