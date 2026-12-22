@@ -1,7 +1,7 @@
 {
   "name": "playcount-decky",
   "repository": "https://github.com/itsOwen/playcount-decky",
-  "version": "1.7",
+  "version": "1.8",
   "description": "A Steam Deck plugin that shows current player counts for your steam games.",
   "type": "module",
   "scripts": {
